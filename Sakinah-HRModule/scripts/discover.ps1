@@ -53,7 +53,9 @@ Get-NetTCPConnection -State Listen |
 
 # ---------- 3. Relevant processes ----------
 Write-Section "3. APP / DB / TUNNEL PROCESSES"
-$pattern = "node|python|java|dotnet|php|ruby|postgres|mysql|mariadb|mongo|redis|sqlservr|ngrok|cloudflared|lt|localtunnel|docker|nginx|apache|httpd|caddy"
+# Anchored to the start of the process name so short words (e.g. "lt") do not match unrelated processes.
+# localtunnel runs under node, so its command line shows up through the "node" match.
+$pattern = "^(node|python|java|dotnet|php|ruby|postgres|mysql|mariadb|mongo|redis|sqlservr|ngrok|cloudflared|docker|com\.docker|nginx|httpd|caddy)"
 Get-CimInstance Win32_Process |
     Where-Object { $_.Name -match $pattern } |
     ForEach-Object {
@@ -85,6 +87,34 @@ $roots = @($HOME) + $ExtraRoots + @("C:\projects","C:\dev","C:\www","C:\inetpub"
 $projectMarkers = "package.json","requirements.txt","pyproject.toml","docker-compose.yml","docker-compose.yaml","composer.json","pom.xml","Gemfile","manage.py","schema.prisma"
 $dbExt = ".sqlite",".sqlite3",".db",".mdb",".bak",".sql",".dump"
 $envFiles = New-Object System.Collections.Generic.List[string]
+$gitCache = @{}
+
+# Walks up from a folder looking for a .git folder. Returns a short text for the report.
+# Remote URLs are shown without any user/password part.
+function Get-GitInfo($dir) {
+    if ($gitCache.ContainsKey($dir)) { return $gitCache[$dir] }
+    $cur = $dir
+    $root = $null
+    while ($cur) {
+        if (Test-Path -LiteralPath (Join-Path $cur ".git")) { $root = $cur; break }
+        $parent = Split-Path -LiteralPath $cur -Parent
+        if (-not $parent -or $parent -eq $cur) { break }
+        $cur = $parent
+    }
+    if (-not $root) {
+        $info = "git: NO repo"
+    } else {
+        $remote = $null
+        if (Get-Command git.exe) {
+            $remote = (git -C $root remote get-url origin 2>$null)
+            if ($remote) { $remote = ($remote -replace '://[^@/]+@', '://') }
+        }
+        if ($remote) { $info = "git: yes (root: $root, origin: $remote)" }
+        else         { $info = "git: yes (root: $root, NO remote - not pushed anywhere)" }
+    }
+    $gitCache[$dir] = $info
+    return $info
+}
 
 function Scan($dir, $depth) {
     if ($depth -gt $MaxDepth) { return }
@@ -93,7 +123,7 @@ function Scan($dir, $depth) {
         if ($item.PSIsContainer) {
             Scan $item.FullName ($depth + 1)
         } else {
-            if ($projectMarkers -contains $item.Name) { Write-Line ("PROJECT  " + $item.FullName) }
+            if ($projectMarkers -contains $item.Name) { Write-Line ("PROJECT  " + $item.FullName + "   [" + (Get-GitInfo $dir) + "]") }
             if ($dbExt -contains $item.Extension.ToLower()) {
                 Write-Line ("DBFILE   {0}  ({1:N0} KB, modified {2})" -f $item.FullName, ($item.Length / 1KB), $item.LastWriteTime)
             }
@@ -107,18 +137,61 @@ foreach ($r in $roots) { Write-Line "[scanning $r]"; Scan $r 0 }
 
 # ---------- 7. Env/config keys (values hidden) ----------
 Write-Section "7. ENV / CONFIG FILES (key names only, values masked)"
+# Returns the text to print for a value: scheme://host for URLs, otherwise ***.
+function Format-MaskedValue($val) {
+    $s = [string]$val
+    if ($s -match '^([a-zA-Z][a-zA-Z0-9+\-.]*)://(?:[^@/]*@)?([^/:?\s]+)') {
+        return ("{0}://{1}  (host only)" -f $Matches[1], $Matches[2])
+    }
+    return "***"
+}
+
+# Walks a parsed JSON object and prints key paths (e.g. ConnectionStrings.Default) with masked values.
+function Write-JsonKeys($obj, $prefix, $depth) {
+    if ($depth -gt 6) { return }
+    if ($obj -is [System.Management.Automation.PSCustomObject]) {
+        foreach ($prop in $obj.PSObject.Properties) {
+            $path = if ($prefix) { "$prefix.$($prop.Name)" } else { $prop.Name }
+            $v = $prop.Value
+            if ($v -is [System.Management.Automation.PSCustomObject] -or ($v -is [System.Array])) {
+                Write-JsonKeys $v $path ($depth + 1)
+            } else {
+                Write-Line ("  {0} = {1}" -f $path, (Format-MaskedValue $v))
+            }
+        }
+    } elseif ($obj -is [System.Array]) {
+        $i = 0
+        foreach ($el in ($obj | Select-Object -First 20)) {
+            $path = "$prefix[$i]"
+            if ($el -is [System.Management.Automation.PSCustomObject] -or ($el -is [System.Array])) {
+                Write-JsonKeys $el $path ($depth + 1)
+            } else {
+                Write-Line ("  {0} = {1}" -f $path, (Format-MaskedValue $el))
+            }
+            $i++
+        }
+    }
+}
+
 foreach ($f in $envFiles) {
     Write-Line ""
     Write-Line "FILE: $f"
+    if ($f -like "*.json") {
+        $size = (Get-Item -LiteralPath $f).Length
+        if ($size -gt 262144) { Write-Line "  (JSON file larger than 256 KB, skipped)"; continue }
+        try {
+            $json = Get-Content -LiteralPath $f -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            Write-JsonKeys $json "" 0
+        } catch {
+            Write-Line "  (could not parse as JSON - possibly has comments; open it manually)"
+        }
+        continue
+    }
     foreach ($line in (Get-Content -LiteralPath $f -TotalCount 200)) {
         if ($line -match '^\s*#') { continue }
         if ($line -match '^\s*([A-Za-z0-9_\.]+)\s*=\s*(.*)$') {
             $key = $Matches[1]; $val = $Matches[2].Trim('"', "'")
-            if ($val -match '^([a-zA-Z][a-zA-Z0-9+\-.]*)://(?:[^@/]*@)?([^/:?\s]+)') {
-                Write-Line ("  {0} = {1}://{2}  (host only)" -f $key, $Matches[1], $Matches[2])
-            } else {
-                Write-Line ("  {0} = ***" -f $key)
-            }
+            Write-Line ("  {0} = {1}" -f $key, (Format-MaskedValue $val))
         }
     }
 }
