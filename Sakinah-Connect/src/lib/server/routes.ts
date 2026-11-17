@@ -1,0 +1,226 @@
+import { pool } from "./db";
+import { route, publicRoute, raw, sessionCookie, clearCookie } from "./router";
+import { activateWithToken, changeOwnPassword, login, logout, peekToken, resetWithToken, requireOwner } from "./auth";
+import { AppError, invalid, parse } from "./errors";
+import { changePasswordSchema } from "../shared/validation";
+import * as R from "./readmodels";
+import * as members from "./services/members";
+import * as projects from "./services/projects";
+import * as tasks from "./services/tasks";
+import * as subtasks from "./services/subtasks";
+import * as checks from "./services/checks";
+import * as comments from "./services/comments";
+import * as files from "./services/attachments";
+import * as trash from "./services/trash";
+import * as sample from "./services/sample";
+import { isPreviewable, LIMITS } from "../shared/constants";
+import fs from "node:fs";
+
+const flag = (v: string | null) => v === "1" || v === "true";
+
+// ------------------------------------------------------------------ public
+publicRoute("GET", "/health", async () => {
+  await pool().query("select 1");
+  return { ok: true };
+});
+
+publicRoute("POST", "/auth/login", async (ctx) => {
+  const { token, expires, actor } = await login(await ctx.json(), ctx.ip, ctx.req.headers.get("user-agent") ?? undefined);
+  const info = await R.sessionInfo(pool(), actor);
+  return raw(info, 200, { "set-cookie": sessionCookie(token, expires) });
+});
+publicRoute("POST", "/auth/logout", async (ctx) => {
+  await logout(pool(), ctx.token);
+  return raw({ ok: true }, 200, { "set-cookie": clearCookie() });
+});
+for (const kind of ["activation", "reset"] as const) {
+  const seg = kind === "activation" ? "activate" : "reset";
+  publicRoute("GET", `/auth/${seg}/:token`, async (ctx) => {
+    const t = await peekToken(pool(), kind, ctx.params.token);
+    return { display_name: t.display_name, email_hint: t.email ? t.email.replace(/^(.).*(@.*)$/, "$1•••$2") : null, expires_at: t.expires_at };
+  });
+  publicRoute("POST", `/auth/${seg}/:token`, async (ctx) => {
+    if (kind === "activation") await activateWithToken(ctx.params.token, await ctx.json());
+    else await resetWithToken(ctx.params.token, await ctx.json());
+    return { ok: true };
+  });
+}
+
+// ------------------------------------------------------------------ session / settings
+route("GET", "/session", async ({ actor }) => R.sessionInfo(pool(), actor));
+route("PATCH", "/me/preferences", async ({ actor, json }) => members.updatePreferences(actor, await json()));
+route("POST", "/me/password", async ({ actor, json }) => {
+  const d = parse(changePasswordSchema, await json());
+  await changeOwnPassword(actor, d.current_password, d.password);
+  return { ok: true };
+});
+route("PATCH", "/workspace", async ({ actor, json }) => {
+  await members.updateWorkspace(actor, await json());
+  return R.sessionInfo(pool(), actor);
+});
+route("GET", "/members", async ({ actor }) => ({ items: await R.listMembers(pool(), actor) }));
+route("POST", "/members", async ({ actor, json }) => members.createMember(actor, await json()), { idempotent: true });
+route("PATCH", "/members/:id", async ({ actor, params, json }) => members.updateMember(actor, params.id, await json()));
+route("POST", "/members/:id/access-link", async ({ actor, params, json }) => {
+  const b = await json();
+  if (b.kind !== "activation" && b.kind !== "reset") throw invalid("kind must be activation or reset.");
+  return members.prepareAccessLink(actor, params.id, b.kind);
+});
+route("GET", "/settings/activity", async ({ actor }) => ({ items: await members.listMemberActivity(pool(), actor) }));
+
+route("GET", "/search", async ({ actor, query }) => R.search(pool(), actor, query.get("q") ?? ""));
+route("GET", "/today", async ({ actor }) => R.todaySummary(pool(), actor));
+
+// ------------------------------------------------------------------ projects & milestones
+route("GET", "/projects", async ({ actor, query }) =>
+  R.listProjects(pool(), actor, { type: query.get("type") ?? undefined, status: query.get("status") ?? undefined, q: query.get("q") ?? undefined, archived: query.get("archived") ?? undefined, sort: query.get("sort") ?? undefined }),
+);
+route("POST", "/projects", async ({ actor, json }) => {
+  const p = await projects.createProject(actor, await json());
+  return R.getProject(pool(), actor, p.id);
+}, { idempotent: true });
+route("GET", "/projects/:id", async ({ actor, params }) => R.getProject(pool(), actor, params.id));
+route("PATCH", "/projects/:id", async ({ actor, params, json }) => {
+  await projects.updateProject(actor, params.id, await json());
+  return R.getProject(pool(), actor, params.id);
+});
+route("DELETE", "/projects/:id", async ({ actor, params, query }) => projects.deleteProject(actor, params.id, flag(query.get("confirm"))));
+route("POST", "/projects/:id/archive", async ({ actor, params }) => (await projects.archiveProject(actor, params.id, true), R.getProject(pool(), actor, params.id)));
+route("POST", "/projects/:id/unarchive", async ({ actor, params }) => (await projects.archiveProject(actor, params.id, false), R.getProject(pool(), actor, params.id)));
+route("POST", "/projects/:id/decisions", async ({ actor, params, json }) => projects.addDecision(actor, params.id, await json()));
+route("DELETE", "/decisions/:id", async ({ actor, params }) => projects.deleteDecision(actor, params.id));
+route("POST", "/projects/:id/milestones/reorder", async ({ actor, params, json }) => projects.reorderMilestones(actor, params.id, await json()));
+route("GET", "/projects/:id/activity", async ({ actor, params, query }) => trash.listActivity(pool(), actor, { project_id: params.id, cursor: query.get("cursor") ?? undefined }));
+
+route("POST", "/milestones", async ({ actor, json }) => projects.createMilestone(actor, await json()), { idempotent: true });
+route("PATCH", "/milestones/:id", async ({ actor, params, json }) => projects.updateMilestone(actor, params.id, await json()));
+route("DELETE", "/milestones/:id", async ({ actor, params, query }) => projects.deleteMilestone(actor, params.id, flag(query.get("confirm"))));
+route("POST", "/milestones/:id/move", async ({ actor, params, json }) => {
+  const b = await json();
+  return projects.moveMilestone(actor, params.id, String(b.project_id), !!b.confirm_reopen);
+});
+route("POST", "/milestones/:id/tasks/reorder", async ({ actor, params, json }) => tasks.reorderTasks(actor, params.id, await json()));
+
+// ------------------------------------------------------------------ tasks
+route("GET", "/tasks", async ({ actor, query }) => R.listTasks(pool(), actor, Object.fromEntries(query.entries())));
+route("POST", "/tasks", async ({ actor, json }) => {
+  const t = await tasks.createTask(actor, await json());
+  return tasks.getTaskItem(pool(), actor, t.id);
+}, { idempotent: true });
+route("POST", "/tasks/bulk", async ({ actor, json }) => tasks.bulkTasks(actor, await json()), { idempotent: true });
+route("GET", "/tasks/:id", async ({ actor, params }) => R.getTaskDetail(pool(), actor, params.id));
+route("PATCH", "/tasks/:id", async ({ actor, params, json }) => {
+  const t = await tasks.updateTask(actor, params.id, await json());
+  return tasks.getTaskItem(pool(), actor, t.id);
+});
+route("DELETE", "/tasks/:id", async ({ actor, params, query }) => tasks.deleteTask(actor, params.id, flag(query.get("confirm"))));
+route("POST", "/tasks/:id/stage", async ({ actor, params, json }) => {
+  const t = await tasks.changeStage(actor, params.id, await json());
+  return tasks.getTaskItem(pool(), actor, t.id);
+}, { idempotent: true });
+route("POST", "/tasks/:id/move", async ({ actor, params, json }) => {
+  const t = await tasks.moveTask(actor, params.id, await json());
+  return tasks.getTaskItem(pool(), actor, t.id);
+});
+route("POST", "/tasks/:id/duplicate", async ({ actor, params }) => {
+  const t = await tasks.duplicateTask(actor, params.id);
+  return tasks.getTaskItem(pool(), actor, t.id);
+}, { idempotent: true });
+route("GET", "/tasks/:id/brief", async ({ actor, params }) => tasks.taskBrief(pool(), actor, await R.resolveTaskId(pool(), actor, params.id)));
+route("GET", "/tasks/:id/activity", async ({ actor, params, query }) =>
+  trash.listActivity(pool(), actor, { task_id: await R.resolveTaskId(pool(), actor, params.id), cursor: query.get("cursor") ?? undefined }),
+);
+
+// subtasks, checks, links, blockers
+route("POST", "/tasks/:id/subtasks", async ({ actor, params, json }) => subtasks.createSubtask(actor, params.id, await json()), { idempotent: true });
+route("POST", "/tasks/:id/subtasks/reorder", async ({ actor, params, json }) => subtasks.reorderSubtasks(actor, params.id, await json()));
+route("PATCH", "/subtasks/:id", async ({ actor, params, json }) => subtasks.updateSubtask(actor, params.id, await json()));
+route("DELETE", "/subtasks/:id", async ({ actor, params, query }) => subtasks.deleteSubtask(actor, params.id, flag(query.get("confirm_reopen"))));
+
+route("POST", "/tasks/:id/checks", async ({ actor, params, json }) => checks.addCheck(actor, params.id, await json()), { idempotent: true });
+route("PATCH", "/checks/:id", async ({ actor, params, json }) => checks.updateCheck(actor, params.id, await json()));
+route("DELETE", "/checks/:id", async ({ actor, params, query }) => checks.deleteCheck(actor, params.id, flag(query.get("confirm_reopen"))));
+route("POST", "/checks/:id/result", async ({ actor, params, json }) => checks.recordCheckResult(actor, params.id, await json()));
+route("POST", "/tasks/:id/verify-expected", async ({ actor, params, json }) => checks.verifyExpectedResult(actor, params.id, await json()));
+
+route("POST", "/tasks/:id/links", async ({ actor, params, json }) => checks.addLink(actor, params.id, await json()));
+route("DELETE", "/links/:id", async ({ actor, params }) => checks.deleteLink(actor, params.id));
+
+route("POST", "/tasks/:id/blockers", async ({ actor, params, json }) => checks.addBlocker(actor, params.id, await json()), { idempotent: true });
+route("POST", "/blockers/:id/resolve", async ({ actor, params, json }) => checks.resolveBlocker(actor, params.id, await json()));
+route("DELETE", "/blockers/:id", async ({ actor, params }) => checks.deleteBlocker(actor, params.id));
+
+// ------------------------------------------------------------------ comments
+route("GET", "/comments/recent", async ({ actor, query }) => R.recentComments(pool(), actor, { limit: Number(query.get("limit")) || 30, cursor: query.get("cursor") ?? undefined }));
+route("GET", "/tasks/:id/comments", async ({ actor, params }) => comments.listComments(pool(), actor, params.id));
+route("POST", "/tasks/:id/comments", async ({ actor, params, json }) => comments.createComment(actor, await R.resolveTaskId(pool(), actor, params.id), await json()), { idempotent: true });
+route("GET", "/comments/:id", async ({ actor, params }) => comments.getCommentStatus(pool(), actor, params.id));
+route("PATCH", "/comments/:id", async ({ actor, params, json }) => comments.editComment(actor, params.id, await json()));
+route("DELETE", "/comments/:id", async ({ actor, params }) => comments.deleteComment(actor, params.id));
+route("POST", "/comments/:id/open", async ({ actor, params, json }) => comments.openComment(actor, params.id, Number((await json()).revision)));
+route("POST", "/comments/:id/read", async ({ actor, params, json }) => comments.markCommentRead(actor, params.id, Number((await json()).revision)));
+
+// ------------------------------------------------------------------ files
+route("GET", "/tasks/:id/attachments", async ({ actor, params }) => files.listAttachments(pool(), actor, params.id));
+route("POST", "/tasks/:id/attachments", async ({ actor, params, req, query }) => {
+  const form = await req.formData().catch(() => null);
+  const f = form?.get("file");
+  if (!form || !(f instanceof File)) throw invalid("Choose a file to upload.", { fields: { file: "Required" } });
+  if (f.size > LIMITS.maxUploadBytes) throw new AppError(413, "file_too_large", `This file is larger than ${LIMITS.maxUploadBytes / 1048576} MiB. Add a reference link instead.`);
+  const bytes = Buffer.from(await f.arrayBuffer());
+  return files.uploadAttachment(actor, params.id, { name: f.name, type: f.type, bytes }, { forComment: query.get("for") === "comment", confirmReopen: flag(query.get("confirm_reopen")) });
+}, { idempotent: true });
+route("POST", "/attachments/:id/replace", async ({ actor, params, req, query }) => {
+  const form = await req.formData().catch(() => null);
+  const f = form?.get("file");
+  if (!form || !(f instanceof File)) throw invalid("Choose a file to upload.", { fields: { file: "Required" } });
+  return files.replaceAttachment(actor, params.id, { name: f.name, type: f.type, bytes: Buffer.from(await f.arrayBuffer()) }, flag(query.get("confirm_reopen")));
+});
+route("DELETE", "/attachments/:id", async ({ actor, params, query }) => files.deleteAttachment(actor, params.id, flag(query.get("confirm_reopen"))));
+route("GET", "/attachments/:id/content", async ({ actor, params, query, req }) => {
+  const { attachment: a, path } = await files.openAttachment(pool(), actor, params.id);
+  const size = fs.statSync(path).size;
+  const inline = !flag(query.get("download")) && isPreviewable(a.mime);
+  const headers: Record<string, string> = {
+    "content-type": a.mime,
+    "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(a.name)}`,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'",
+    "cache-control": "private, no-store",
+    "accept-ranges": "bytes",
+  };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") ?? "");
+  let start = 0;
+  let end = size - 1;
+  let status = 200;
+  if (range && (range[1] || range[2])) {
+    if (range[1]) start = Number(range[1]);
+    if (range[2]) end = Math.min(Number(range[2]), size - 1);
+    if (!range[1]) {
+      start = Math.max(size - Number(range[2]), 0);
+      end = size - 1;
+    }
+    if (start > end || start >= size) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+    status = 206;
+    headers["content-range"] = `bytes ${start}-${end}/${size}`;
+  }
+  headers["content-length"] = String(end - start + 1);
+  const buf = fs.readFileSync(path).subarray(start, end + 1);
+  return new Response(new Uint8Array(buf), { status, headers });
+});
+
+// ------------------------------------------------------------------ notifications, deleted items, sample data
+route("GET", "/notifications", async ({ actor }) => R.listNotifications(pool(), actor));
+route("POST", "/notifications/seen", async ({ actor, json }) => trash.markNotifications(actor, "seen", (await json()).ids));
+route("POST", "/notifications/dismiss", async ({ actor, json }) => trash.markNotifications(actor, "dismiss", (await json()).ids));
+
+route("GET", "/deleted", async ({ actor }) => R.listDeleted(pool(), actor));
+route("POST", "/deleted/restore", async ({ actor, json }) => {
+  const b = await json();
+  if (!["project", "milestone", "task", "subtask", "comment"].includes(b.kind)) throw invalid("Unknown item kind.");
+  return trash.restoreItem(actor, b.kind, String(b.id), { restore_parents: !!b.restore_parents, confirm_reopen: !!b.confirm_reopen });
+});
+
+route("GET", "/sample", async ({ actor }) => sample.sampleStatus(actor));
+route("POST", "/sample", async ({ actor }) => (requireOwner(actor), sample.loadSampleData(actor)));
+route("DELETE", "/sample", async ({ actor }) => sample.removeSampleData(actor));
