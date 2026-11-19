@@ -8,7 +8,7 @@ import { useT } from "@/lib/client/i18n";
 import { useCrumbs } from "@/components/shell";
 import { useSession } from "@/components/providers";
 import { openTask } from "@/components/task-panel";
-import { Avatar, Chip, Empty, ErrorState, ProgressLine, Spinner, StageChip } from "@/components/ui";
+import { Avatar, Chip, Empty, ErrorState, Spinner, StageChip, TaskProgress } from "@/components/ui";
 
 export default function AdminDashboardPage() {
   const { t } = useT();
@@ -26,6 +26,12 @@ export default function AdminDashboardPage() {
     needs_attention: any[];
     current_milestones: any[];
   }>("/today");
+  const { data: dash } = useApi<{
+    sprints: { total: number; planning: number; current: number; closed: number };
+    projects: { total: number };
+    tasks: Record<string, number>;
+    rolled_over_tasks: number;
+  }>("/admin/dashboard");
   const { data: projects } = useApi<{ items: any[]; counts: { software: number; automation: number; total: number } }>("/projects");
   const { data: members } = useApi<{ items: any[] }>("/members");
 
@@ -62,15 +68,26 @@ export default function AdminDashboardPage() {
       <div className="stat-row">
         <Link href="/reviews" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
           <div className="muted small">{t("today.ready")}</div>
-          <div className="stat-n">{today?.counts.ready_for_review ?? 0}</div>
+          <div className="stat-n">{dash?.tasks.ready_for_review ?? today?.counts.ready_for_review ?? 0}</div>
         </Link>
         <Link href="/reviews?tab=in_review" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
           <div className="muted small">{t("today.in_review")}</div>
-          <div className="stat-n">{today?.counts.in_review ?? 0}</div>
+          <div className="stat-n">{dash?.tasks.in_review ?? today?.counts.in_review ?? 0}</div>
+        </Link>
+        <Link href="/reviews?tab=history" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
+          <div className="muted small">{t("stage.successfully_done")}</div>
+          <div className="stat-n">{dash?.tasks.successfully_done ?? 0}</div>
         </Link>
         <Link href="/projects" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
           <div className="muted small">{t("admin.projects")}</div>
-          <div className="stat-n">{projects?.counts.total ?? 0}</div>
+          <div className="stat-n">{dash?.projects.total ?? projects?.counts.total ?? 0}</div>
+        </Link>
+        <Link href="/sprints" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
+          <div className="muted small">{t("nav.sprints")}</div>
+          <div className="stat-n">{dash?.sprints.total ?? 0}</div>
+          {(dash?.sprints.current ?? 0) > 0 && (
+            <div className="muted tiny">{t("admin.sprints_current", { n: dash?.sprints.current ?? 0 })}</div>
+          )}
         </Link>
         <Link href="/settings?tab=members" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
           <div className="muted small">{t("admin.members")}</div>
@@ -165,10 +182,10 @@ export default function AdminDashboardPage() {
               <Link key={p.id} href={`/projects/${p.id}`} className="row gap8" style={{ textDecoration: "none", color: "inherit" }}>
                 <div className="grow">
                   <div className="small strong">{p.name}</div>
-                  <div className="muted tiny">
-                    {p.task_approved}/{p.task_total} · {t(`projects.status.${p.completed_at ? "completed" : p.status}`)}
+                  <div className="muted tiny" style={{ marginBottom: 4 }}>
+                    {t(`projects.status.${p.completed_at ? "completed" : p.status}`)}
                   </div>
-                  <ProgressLine done={p.task_approved} total={p.task_total} />
+                  <TaskProgress done={p.task_approved} total={p.task_total} counts={p.stage_counts} compact />
                 </div>
               </Link>
             ))}

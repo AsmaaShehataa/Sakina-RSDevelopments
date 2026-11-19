@@ -35,7 +35,7 @@ describe("9. Material edits reopen reviewed work", () => {
     const fx = await fixture();
     const w = await world(fx);
     const t = await makeReady(fx, w);
-    const a = await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
+    const a = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
     expect((await one(pool(), `select completed_at from milestones where id=$1`, [w.milestone.id])).completed_at).not.toBeNull();
     await updateTask(fx.owner, a.id, { expected_version: a.version, description: "Now also handles CSV.", confirm_reopen: true });
     expect((await fresh(t.id)).stage).toBe("in_progress");
@@ -46,19 +46,19 @@ describe("9. Material edits reopen reviewed work", () => {
   it("harmless planning and comment changes do not invalidate acceptance", async () => {
     const fx = await fixture();
     const t = await makeReady(fx, await world(fx));
-    const u = await updateTask(fx.owner, t.id, { expected_version: t.version, priority: "urgent", due_date: "2026-12-01", assignee_id: fx.owner.id, classification: "bug" });
+    const u = await updateTask(fx.owner, t.id, { expected_version: t.version, priority: 5, due_date: "2026-12-01", classification: "bug" });
     expect(u.stage).toBe("ready_for_review");
     expect(u.content_revision).toBe(t.content_revision);
     expect((await one(pool(), `select valid from review_snapshots where task_id=$1`, [t.id])).valid).toBe(true);
-    const done = await changeStage(fx.owner, t.id, { to: "approved", expected_version: u.version });
-    expect(done.stage).toBe("approved");
+    const done = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: u.version });
+    expect(done.stage).toBe("successfully_done");
   });
 
   it("rejects a stale approval without losing the Owner's comment text on the client", async () => {
     const fx = await fixture();
     const t = await makeReady(fx, await world(fx));
     await updateTask(fx.engineer, t.id, { expected_version: t.version, description: "Changed while reviewing", confirm_reopen: true });
-    const e = await rejects(changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version, expected_review_version: t.review_version }));
+    const e = await rejects(changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version, expected_review_version: t.review_version }));
     expect(["conflict", "invalid_transition", "stale_review"]).toContain(e.code);
     expect((await fresh(t.id)).stage).toBe("in_progress");
   });
@@ -66,8 +66,8 @@ describe("9. Material edits reopen reviewed work", () => {
   it("rejects stale writes with a recoverable conflict", async () => {
     const fx = await fixture();
     const t = await makeTask(fx, await world(fx));
-    await updateTask(fx.owner, t.id, { expected_version: t.version, priority: "high" });
-    const e = await rejects(updateTask(fx.engineer, t.id, { expected_version: t.version, priority: "low" }));
+    await updateTask(fx.owner, t.id, { expected_version: t.version, priority: 5 });
+    const e = await rejects(updateTask(fx.engineer, t.id, { expected_version: t.version, priority: 1 }));
     expect(e.status).toBe(409);
     expect(e.code).toBe("conflict");
     expect(e.details.current_version).toBeGreaterThan(t.version);
@@ -136,7 +136,7 @@ describe("8. Moves, delete/restore and archive", () => {
     const fx = await fixture();
     const w = await world(fx);
     const t = await makeReady(fx, w);
-    await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
+    await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
     await deleteProject(fx.owner, w.project.id, true);
 
     const e = await rejects(restoreItem(fx.owner, "task", t.id));
@@ -153,7 +153,7 @@ describe("8. Moves, delete/restore and archive", () => {
     const fx = await fixture();
     const w = await world(fx);
     const t = await makeReady(fx, w);
-    await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
+    await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
     await createSubtask(fx.engineer, t.id, { title: "x" }).catch(() => null);
     await deleteProject(fx.owner, w.project.id, true);
     const r = await restoreItem(fx.owner, "project", w.project.id);
@@ -181,20 +181,20 @@ describe("8. Moves, delete/restore and archive", () => {
     const fx = await fixture();
     const w = await world(fx);
     const t = await makeReady(fx, w);
-    const a = await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
+    const a = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
     await archiveProject(fx.owner, w.project.id, true);
-    expect((await rejects(updateTask(fx.owner, t.id, { expected_version: a.version, priority: "high" }))).code).toBe("project_archived");
+    expect((await rejects(updateTask(fx.owner, t.id, { expected_version: a.version, priority: 5 }))).code).toBe("project_archived");
     expect((await rejects(createSubtask(fx.engineer, t.id, { title: "no" }))).code).toBe("project_archived");
-    await archiveProject(fx.engineer, w.project.id, false);
+    await archiveProject(fx.owner, w.project.id, false);
     const back = await fresh(t.id);
-    expect(back.stage).toBe("approved");
+    expect(back.stage).toBe("successfully_done");
     expect(back.approved_by).toBe(fx.owner.id);
   });
 
   it("a substantive blocker on Approved work reopens it", async () => {
     const fx = await fixture();
     const t = await makeReady(fx, await world(fx));
-    const a = await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
+    const a = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
     expect((await rejects(addBlocker(fx.engineer, a.id, { reason: "Found data loss" }))).code).toBe("reopen_confirmation_required");
     await addBlocker(fx.engineer, a.id, { reason: "Found data loss", confirm_reopen: true });
     expect((await fresh(t.id)).stage).toBe("in_progress");

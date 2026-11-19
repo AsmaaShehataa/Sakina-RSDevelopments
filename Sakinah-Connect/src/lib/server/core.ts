@@ -56,19 +56,28 @@ export function diff(before: Record<string, any>, after: Record<string, any>) {
 }
 
 // ------------------------------------------------------------------ notifications
-const PREF_FOR_KIND: Record<NotificationKind, "assigned" | "review" | "comments" | "blockers"> = {
+const PREF_FOR_KIND: Partial<Record<NotificationKind, "assigned" | "review" | "comments" | "blockers" | "events">> = {
   assigned: "assigned",
   ready_for_review: "review",
   needs_changes: "review",
   approved: "review",
+  successfully_done: "review",
   review_invalidated: "review",
   comment: "comments",
   mention: "comments",
   blocker_resolved: "blockers",
+  project_request: "review",
+  project_request_decision: "review",
+  sprint_assignment: "assigned",
+  sprint_closed: "review",
+  project_assignment: "assigned",
+  rollover: "review",
+  event_reminder: "events",
+  event_changed: "events",
 };
 
 export async function activeMembers(c: Db, workspaceId: string) {
-  return q(c, `select id, role, display_name, preferences, state from members where workspace_id=$1 and state in ('active','pending')`, [workspaceId]);
+  return q(c, `select id, role, display_name, email, preferences, state from members where workspace_id=$1 and state in ('active','pending')`, [workspaceId]);
 }
 
 /** Notify recipients (never the actor). Deduplicated per recipient by dedupe key. */
@@ -92,7 +101,8 @@ export async function notify(
   const rows = await q(c, `select id, preferences, state from members where id = any($1::uuid[]) and workspace_id=$2 and state <> 'inactive'`, [ids, p.workspaceId]);
   for (const r of rows) {
     const pref = (r.preferences?.notifications ?? {}) as Record<string, boolean>;
-    if (pref[PREF_FOR_KIND[p.kind]] === false) continue;
+    const prefKey = PREF_FOR_KIND[p.kind];
+    if (prefKey && pref[prefKey] === false) continue;
     await c.query(
       `insert into notifications (workspace_id, recipient_id, kind, task_id, comment_id, comment_revision, title, payload, dedupe_key, actor_id)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (recipient_id, dedupe_key) do nothing`,
@@ -117,7 +127,7 @@ export async function ownerIds(c: Db, workspaceId: string) {
   return (
     await q(
       c,
-      `select id from members where workspace_id=$1 and role in ('super_admin','manager') and state='active'`,
+      `select id from members where workspace_id=$1 and role = 'super_admin' and state='active'`,
       [workspaceId],
     )
   ).map((r) => r.id as string);
@@ -213,15 +223,36 @@ export async function lockMilestone(c: Db, actor: Actor, id: string, opts: { all
   );
   if (!m) throw notFound("Milestone");
   if (m.project_archived && !opts.allowArchived) throw conflict("Archived work is read-only. Restore the project to edit it.", "project_archived");
+  if (m.archived_at && !opts.allowArchived) throw conflict("This milestone is archived. Restore it to edit.", "milestone_archived");
   return m;
 }
 
-/** Assignee must belong to this workspace and not be Inactive. */
-export async function assertAssignable(c: Db, workspaceId: string, memberId: string | null | undefined) {
+/** Assignee must belong to this workspace and not be Inactive. When projectId is set, also must be in the project's department. */
+export async function assertAssignable(
+  c: Db,
+  workspaceId: string,
+  memberId: string | null | undefined,
+  opts?: { projectId?: string },
+) {
   if (!memberId) return;
   const m = await maybeOne(c, `select state from members where id=$1 and workspace_id=$2`, [memberId, workspaceId]);
   if (!m) throw invalid("That assignee does not exist in this workspace.", { fields: { assignee_id: "Unknown member" } });
   if (m.state === "inactive") throw invalid("Inactive members cannot be assigned work.", { fields: { assignee_id: "Member is inactive" } });
+  if (opts?.projectId) {
+    const inDept = await maybeOne(
+      c,
+      `select 1
+         from projects p
+         join department_members dm on dm.department_id = p.department_id and dm.member_id = $2
+        where p.id = $1 and p.workspace_id = $3 and p.department_id is not null`,
+      [opts.projectId, memberId, workspaceId],
+    );
+    if (!inDept) {
+      throw invalid("Assignee must be a member of the project's department.", {
+        fields: { assignee_id: "Not in project department" },
+      });
+    }
+  }
 }
 
 // ------------------------------------------------------------------ parent progress
@@ -232,7 +263,7 @@ export async function recomputeMilestone(c: Db, workspaceId: string, milestoneId
   if (!m.deleted_at) {
     const t = await one(
       c,
-      `select count(*)::int as total, count(*) filter (where stage='approved')::int as approved
+      `select count(*)::int as total, count(*) filter (where stage='successfully_done')::int as approved
          from tasks where milestone_id=$1 and deleted_at is null`,
       [milestoneId],
     );
@@ -378,7 +409,7 @@ export async function applyReviewImpact(c: C, actor: Actor, task: TaskRow, o: Im
     throw new AppError(
       409,
       "reopen_confirmation_required",
-      `This change affects work that is ${task.stage === "approved" ? "Approved" : task.stage === "in_review" ? "In Review" : "Ready for Review"}. Saving will return it to In Progress and invalidate the current review.`,
+      `This change affects work that is ${task.stage === "successfully_done" ? "Successfully Done" : task.stage === "in_review" ? "In Review" : "Ready for Review"}. Saving will return it to In Progress and invalidate the current review.`,
       { stage: task.stage, reason: o.reason },
     );
   }
@@ -404,7 +435,7 @@ export async function applyReviewImpact(c: C, actor: Actor, task: TaskRow, o: Im
       note: o.reason,
     });
     const recipients =
-      actor.role === "super_admin" || actor.role === "manager"
+      actor.role === "super_admin"
         ? await taskEngineers(c, task as any)
         : await ownerIds(c, task.workspace_id);
     await notify(c, {

@@ -37,13 +37,16 @@ export async function sessionInfo(db: Db, actor: Actor) {
   const ws = await getWorkspace(db, actor.workspaceId);
   const members = await listMembers(db, actor);
   const me = members.find((m) => m.id === actor.id)!;
+  const { loadAuthz, visibleProjectsSql } = await import("./authz");
+  const authz = await loadAuthz(db, actor);
+  const vis = visibleProjectsSql(actor, 1);
   const counts = await one(
     db,
     `select count(*) filter (where t.stage='ready_for_review')::int as ready,
             count(*) filter (where t.stage='in_review')::int as in_review
        from tasks t join projects p on p.id=t.project_id
-      where t.workspace_id=$1 and t.deleted_at is null and p.deleted_at is null and p.archived_at is null`,
-    [actor.workspaceId],
+      where ${vis.sql} and t.deleted_at is null and p.deleted_at is null and p.archived_at is null`,
+    vis.params,
   );
   const unread = await one(db, `select count(*)::int as n from notifications where recipient_id=$1 and seen_at is null and dismissed_at is null`, [actor.id]);
   return {
@@ -60,6 +63,13 @@ export async function sessionInfo(db: Db, actor: Actor) {
       version: ws.version,
     },
     members,
+    capabilities: {
+      is_super_admin: authz.isSuperAdmin,
+      department_admin_ids: authz.departmentAdminIds,
+      sprint_admin_ids: authz.sprintAdminIds,
+      primary_department_id: authz.primaryDepartmentId,
+      home_path: authz.isSuperAdmin ? "/admin" : "/today",
+    },
     badges: { reviews_ready: counts.ready, reviews_in_review: counts.in_review, notifications_unread: unread.n },
   };
 }
@@ -67,25 +77,32 @@ export async function sessionInfo(db: Db, actor: Actor) {
 // ------------------------------------------------------------------ tasks
 const TASK_SELECT = `
   t.id, t.key, t.seq, t.project_id, t.milestone_id, t.title, t.description, t.expected_result, t.classification,
-  t.assignee_id, t.priority, t.due_date, t.stage, t.position, t.content_revision, t.review_version, t.version,
+  t.assignee_id, t.assigned_by, t.priority, t.due_date, t.stage, t.position, t.content_revision, t.review_version, t.version,
   t.details, t.tested_build, t.environment, t.ready_at, t.approved_at, t.returned_at, t.created_at, t.updated_at, t.is_sample,
   p.name as project_name, p.key_prefix as project_key, p.type as project_type, (p.archived_at is not null) as project_archived,
-  m.title as milestone_title, asg.display_name as assignee_name,
+  m.title as milestone_title, asg.display_name as assignee_name, asg.role as assignee_role,
+  ab.display_name as assigned_by_name, ab.role as assigned_by_role,
   (select count(*) from subtasks s where s.task_id=t.id and s.deleted_at is null)::int as sub_total,
   (select count(*) from subtasks s where s.task_id=t.id and s.deleted_at is null and s.status='done')::int as sub_done,
   (select count(*) from comments cm where cm.task_id=t.id and cm.deleted_at is null)::int as comment_count,
   (select count(*) from attachments a where a.task_id=t.id and a.deleted_at is null)::int as attachment_count,
   exists(select 1 from blockers b where b.task_id=t.id and b.deleted_at is null and b.resolved_at is null) as has_blocker,
-  (t.due_date is not null and t.stage <> 'approved' and t.due_date < (now() at time zone $TZ)::date) as overdue`;
+  exists(
+    select 1 from checks c
+     where c.task_id=t.id and c.deleted_at is null and c.status='failed'
+  ) as verify_failed,
+  (t.due_date is not null and t.stage <> 'successfully_done' and t.due_date < (now() at time zone $TZ)::date) as overdue`;
 
 const TASK_FROM = `
   from tasks t
   join projects p on p.id = t.project_id
   join milestones m on m.id = t.milestone_id
-  left join members asg on asg.id = t.assignee_id`;
+  left join members asg on asg.id = t.assignee_id
+  left join members ab on ab.id = t.assigned_by`;
 
 export type TaskQuery = {
   project_id?: string;
+  sprint_id?: string;
   milestone_id?: string;
   assignee?: string; // member id | "me" | "unassigned"
   stage?: string; // comma separated
@@ -93,7 +110,7 @@ export type TaskQuery = {
   priority?: string;
   overdue?: string;
   blocked?: string;
-  scope?: string; // all | assigned | action | reviews | history
+  scope?: string; // all | assigned | assigned_by | mine | action | reviews | history | my_tasks
   archived?: string; // exclude (default) | include | only
   sort?: string; // manual | due | updated | priority | created
   limit?: string;
@@ -119,18 +136,24 @@ export async function listTasks(db: Db, actor: Actor, qy: TaskQuery) {
   const p = (v: unknown) => (params.push(v), `$${params.length}`);
   const where: string[] = ["t.workspace_id = $1", "$2::text is not null", "t.deleted_at is null", "p.deleted_at is null", "m.deleted_at is null"];
 
+  // Membership visibility (Super Admin sees all)
+  if (actor.role !== "super_admin") {
+    where.push(`exists (select 1 from project_members pm where pm.project_id = t.project_id and pm.member_id = ${p(actor.id)})`);
+  }
+
   const archived = qy.archived || "exclude";
   if (archived === "exclude") where.push("p.archived_at is null");
   else if (archived === "only") where.push("p.archived_at is not null");
 
   if (qy.project_id) where.push(`t.project_id = ${p(assertUuid(qy.project_id))}`);
+  if ((qy as any).sprint_id) where.push(`p.sprint_id = ${p(assertUuid((qy as any).sprint_id))}`);
   if (qy.milestone_id) where.push(`t.milestone_id = ${p(assertUuid(qy.milestone_id))}`);
   if (qy.ids) where.push(`t.id = any(${p(qy.ids.split(",").map(assertUuid))}::uuid[])`);
   if (qy.assignee === "me") where.push(`t.assignee_id = ${p(actor.id)}`);
   else if (qy.assignee === "unassigned") where.push(`t.assignee_id is null`);
   else if (qy.assignee) where.push(`t.assignee_id = ${p(assertUuid(qy.assignee))}`);
-  if (qy.priority) where.push(`t.priority = any(${p(qy.priority.split(","))}::text[])`);
-  if (qy.overdue === "1") where.push(`t.due_date is not null and t.stage <> 'approved' and t.due_date < (now() at time zone $2)::date`);
+  if (qy.priority) where.push(`t.priority = any(${p(qy.priority.split(",").map(Number))}::int[])`);
+  if (qy.overdue === "1") where.push(`t.due_date is not null and t.stage <> 'successfully_done' and t.due_date < (now() at time zone $2)::date`);
   if (qy.blocked === "1") where.push(`exists(select 1 from blockers b where b.task_id=t.id and b.deleted_at is null and b.resolved_at is null)`);
   if (qy.q?.trim()) {
     const term = qy.q.trim().slice(0, 100);
@@ -141,10 +164,24 @@ export async function listTasks(db: Db, actor: Actor, qy: TaskQuery) {
 
   switch (qy.scope) {
     case "assigned":
-      where.push(`t.assignee_id = ${p(actor.id)}`);
+    case "my_tasks":
+      where.push(
+        `(t.assignee_id = ${p(actor.id)} or exists (select 1 from task_assignees ta where ta.task_id=t.id and ta.member_id=${p(actor.id)}))`,
+      );
+      break;
+    case "assigned_by":
+      // Tasks this person assigned — keep completed ones in their history, same as assignee My Work.
+      where.push(`t.assigned_by = ${p(actor.id)}`);
+      break;
+    case "mine":
+      // Assignee or assigner — includes Successfully Done on both sides.
+      where.push(
+        `(t.assignee_id = ${p(actor.id)} or t.assigned_by = ${p(actor.id)} ` +
+          `or exists (select 1 from task_assignees ta where ta.task_id=t.id and ta.member_id=${p(actor.id)}))`,
+      );
       break;
     case "action":
-      if (actor.role === "super_admin" || actor.role === "manager") where.push(`t.stage in ('ready_for_review','in_review')`);
+      if (actor.role === "super_admin") where.push(`t.stage in ('ready_for_review','in_review')`);
       else
         where.push(
           `(t.assignee_id = ${p(actor.id)} and (t.stage = 'needs_changes' or (t.stage in ('todo','in_progress') and ` +
@@ -155,11 +192,17 @@ export async function listTasks(db: Db, actor: Actor, qy: TaskQuery) {
       where.push(`t.stage in ('ready_for_review','in_review')`);
       break;
     case "history":
-      where.push(`t.stage in ('approved','needs_changes') and (t.approved_at is not null or t.returned_at is not null)`);
+      // Completed / returned review history. Prefer involvement (assigned, approved, or submitted)
+      // so assigners keep the same completed record assignees see in My Work.
+      where.push(`t.stage in ('successfully_done','needs_changes')`);
+      where.push(
+        `(t.assigned_by = ${p(actor.id)} or t.approved_by = ${p(actor.id)} or t.ready_by = ${p(actor.id)} ` +
+          `or t.assignee_id = ${p(actor.id)} or t.approved_at is not null or t.returned_at is not null)`,
+      );
       break;
   }
 
-  // Group counts mean Tasks and ignore pagination and the stage filter itself.
+  // Stage breakdown before applying an explicit stage= filter (used by boards).
   const countRows = await q(db, `select t.stage, count(*)::int as n ${TASK_FROM} where ${where.join(" and ")} group by t.stage`, params);
   const stage_counts: Record<string, number> = Object.fromEntries(STAGES.map((s) => [s, 0]));
   for (const r of countRows) stage_counts[r.stage] = r.n;
@@ -177,13 +220,16 @@ export async function listTasks(db: Db, actor: Actor, qy: TaskQuery) {
       : sort === "due"
         ? "t.due_date asc nulls last, t.created_at asc"
         : sort === "priority"
-          ? "array_position(array['urgent','high','normal','low'], t.priority), t.due_date asc nulls last"
+          ? "t.priority desc, t.due_date asc nulls last"
           : sort === "created"
             ? "t.created_at desc"
             : "t.updated_at desc";
 
   const limit = Math.min(Math.max(Number(qy.limit) || LIMITS.pageSize, 1), 500);
   const offset = decodeCursor(qy.cursor);
+  // Total must match the filtered list (including stage=), not the unfiltered stage breakdown.
+  const totalRow = await one(db, `select count(*)::int as n ${TASK_FROM} where ${where.join(" and ")}`, params);
+  const total = totalRow.n as number;
   const rows = await q(
     db,
     `select ${TASK_SELECT.replace("$TZ", "$2")} ${TASK_FROM} where ${where.join(" and ")} order by ${order}, t.id limit ${limit + 1} offset ${offset}`,
@@ -192,7 +238,6 @@ export async function listTasks(db: Db, actor: Actor, qy: TaskQuery) {
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit);
   await attachSubtasks(db, items);
-  const total = Object.values(stage_counts).reduce((a, b) => a + b, 0);
   return { items, stage_counts, total, next_cursor: hasMore ? encodeCursor(offset + limit) : null };
 }
 
@@ -258,7 +303,16 @@ export async function getTaskDetail(db: Db, actor: Actor, idOrKey: string) {
   );
   const snapshot = await maybeOne(db, `select s.*, u.display_name as actor_name, d.display_name as decided_by_name from review_snapshots s left join members u on u.id=s.actor_id left join members d on d.id=s.decided_by where s.task_id=$1 order by s.seq desc limit 1`, [id]);
   const readiness = await evaluateReadiness(db, { ...t, workspace_id: actor.workspaceId, deleted_at: t.deleted_at } as unknown as TaskRow);
-  const crumbs = await one(db, `select p.id as project_id, p.name as project_name, m.id as milestone_id, m.title as milestone_title from milestones m join projects p on p.id=m.project_id where m.id=$1`, [t.milestone_id]);
+  const crumbs = await one(
+    db,
+    `select p.id as project_id, p.name as project_name, p.sprint_id,
+            (select s.name from sprints s where s.id=p.sprint_id) as sprint_name,
+            m.id as milestone_id, m.title as milestone_title
+       from milestones m join projects p on p.id=m.project_id where m.id=$1`,
+    [t.milestone_id],
+  );
+  const { isProjectAdministrator } = await import("./authz");
+  const can_edit_planning = await isProjectAdministrator(db, actor, t.project_id);
   return {
     task: { ...t, deleted: !!t.deleted_at || !!t.project_deleted_at },
     checks,
@@ -267,6 +321,7 @@ export async function getTaskDetail(db: Db, actor: Actor, idOrKey: string) {
     snapshot,
     readiness,
     crumbs,
+    can_edit_planning,
   };
 }
 
@@ -276,12 +331,25 @@ const PROJECT_SELECT = `
   p.is_sample, p.version, p.created_at, p.updated_at, p.context_revision, p.current_milestone_id as pinned_milestone_id,
   (select count(*) from milestones m where m.project_id=p.id and m.deleted_at is null)::int as milestone_count,
   (select count(*) from tasks t where t.project_id=p.id and t.deleted_at is null)::int as task_total,
-  (select count(*) from tasks t where t.project_id=p.id and t.deleted_at is null and t.stage='approved')::int as task_approved,
+  (select count(*) from tasks t where t.project_id=p.id and t.deleted_at is null and t.stage='successfully_done')::int as task_approved,
+  (select jsonb_build_object(
+      'todo', count(*) filter (where t.stage='todo'),
+      'in_progress', count(*) filter (where t.stage='in_progress'),
+      'ready_for_review', count(*) filter (where t.stage='ready_for_review'),
+      'in_review', count(*) filter (where t.stage='in_review'),
+      'needs_changes', count(*) filter (where t.stage='needs_changes'),
+      'successfully_done', count(*) filter (where t.stage='successfully_done')
+    ) from tasks t where t.project_id=p.id and t.deleted_at is null) as stage_counts,
   cm.id as current_milestone_id, cm.title as current_milestone_title,
   (select coalesce(array_agg(distinct x), '{}') from (
       select t.assignee_id as x from tasks t where t.project_id=p.id and t.deleted_at is null and t.assignee_id is not null
       union select p.assignee_id where p.assignee_id is not null
-      union select mm.id from members mm where mm.workspace_id=p.workspace_id and mm.role in ('super_admin','manager')) s) as member_ids`;
+      union select pm.member_id from project_members pm where pm.project_id=p.id) s) as member_ids,
+  p.sprint_id,
+  p.department_id,
+  (select d.name from departments d where d.id=p.department_id) as department_name,
+  (select s.name from sprints s where s.id=p.sprint_id) as sprint_name,
+  (select s.status from sprints s where s.id=p.sprint_id) as sprint_status`;
 
 const PROJECT_FROM = `
   from projects p
@@ -290,37 +358,60 @@ const PROJECT_FROM = `
      where m.project_id = p.id and m.deleted_at is null and m.completed_at is null
      order by (m.id = p.current_milestone_id) desc, m.position, m.created_at limit 1) cm on true`;
 
-export async function listProjects(db: Db, actor: Actor, qy: { type?: string; status?: string; q?: string; archived?: string; sort?: string }) {
+export async function listProjects(
+  db: Db,
+  actor: Actor,
+  qy: { type?: string; status?: string; q?: string; archived?: string; sort?: string; sprint_id?: string },
+) {
   const params: unknown[] = [actor.workspaceId];
   const p = (v: unknown) => (params.push(v), `$${params.length}`);
   const where = ["p.workspace_id=$1", "p.deleted_at is null"];
+  if (actor.role !== "super_admin") {
+    where.push(`exists (select 1 from project_members pm where pm.project_id=p.id and pm.member_id=${p(actor.id)})`);
+  }
   const archived = qy.archived || "exclude";
   if (archived === "exclude") where.push("p.archived_at is null");
   if (archived === "only") where.push("p.archived_at is not null");
+  if (qy.sprint_id) where.push(`p.sprint_id=${p(assertUuid(qy.sprint_id))}`);
   if (qy.type === "internal_software" || qy.type === "automation") where.push(`p.type=${p(qy.type)}`);
   if (qy.status === "completed") where.push("p.completed_at is not null");
   else if (qy.status === "planned" || qy.status === "active" || qy.status === "paused") where.push(`p.status=${p(qy.status)} and p.completed_at is null`);
   if (qy.q?.trim()) where.push(`(p.name ilike ${p("%" + qy.q.trim().replace(/[\\%_]/g, (c) => "\\" + c) + "%")} or p.purpose ilike $${params.length})`);
-  const order = qy.sort === "name" ? "p.name asc" : qy.sort === "progress" ? "(case when (select count(*) from tasks t where t.project_id=p.id and t.deleted_at is null)=0 then 0 else (select count(*) filter (where stage='approved')::float/count(*) from tasks t where t.project_id=p.id and t.deleted_at is null) end) desc" : "p.created_at asc";
+  const order = qy.sort === "name" ? "p.name asc" : qy.sort === "progress" ? "(case when (select count(*) from tasks t where t.project_id=p.id and t.deleted_at is null)=0 then 0 else (select count(*) filter (where stage='successfully_done')::float/count(*) from tasks t where t.project_id=p.id and t.deleted_at is null) end) desc" : "p.created_at asc";
   const rows = await q(db, `select ${PROJECT_SELECT} ${PROJECT_FROM} where ${where.join(" and ")} order by ${order}`, params);
   const counts = await one(
     db,
-    `select count(*) filter (where type='internal_software')::int as software, count(*) filter (where type='automation')::int as automation, count(*)::int as total
-       from projects where workspace_id=$1 and deleted_at is null and archived_at is null`,
-    [actor.workspaceId],
+    actor.role === "super_admin"
+      ? `select count(*) filter (where type='internal_software')::int as software, count(*) filter (where type='automation')::int as automation, count(*)::int as total
+           from projects where workspace_id=$1 and deleted_at is null and archived_at is null`
+      : `select count(*) filter (where type='internal_software')::int as software, count(*) filter (where type='automation')::int as automation, count(*)::int as total
+           from projects p where workspace_id=$1 and deleted_at is null and archived_at is null
+             and exists (select 1 from project_members pm where pm.project_id=p.id and pm.member_id=$2)`,
+    actor.role === "super_admin" ? [actor.workspaceId] : [actor.workspaceId, actor.id],
   );
   return { items: rows, counts };
 }
 
 export async function getProject(db: Db, actor: Actor, id: string) {
+  const { isProjectMember } = await import("./authz");
+  if (!(await isProjectMember(db, actor, id))) throw notFound("Project");
   const p = await maybeOne(db, `select ${PROJECT_SELECT}, p.context, p.context_links, p.deleted_at ${PROJECT_FROM} where p.id=$1 and p.workspace_id=$2`, [id, actor.workspaceId]);
   if (!p) throw notFound("Project");
   const milestones = await q(
     db,
-    `select m.id, m.title, m.outcome, m.target_date, m.position, m.completed_at, m.version, m.is_sample,
+    `select m.id, m.title, m.outcome, m.target_date, m.position, m.completed_at, m.archived_at, m.version, m.is_sample,
             (select count(*) from tasks t where t.milestone_id=m.id and t.deleted_at is null)::int as task_total,
-            (select count(*) from tasks t where t.milestone_id=m.id and t.deleted_at is null and t.stage='approved')::int as task_approved
-       from milestones m where m.project_id=$1 and m.deleted_at is null order by m.position, m.created_at`,
+            (select count(*) from tasks t where t.milestone_id=m.id and t.deleted_at is null and t.stage='successfully_done')::int as task_approved,
+            (select jsonb_build_object(
+                'todo', count(*) filter (where t.stage='todo'),
+                'in_progress', count(*) filter (where t.stage='in_progress'),
+                'ready_for_review', count(*) filter (where t.stage='ready_for_review'),
+                'in_review', count(*) filter (where t.stage='in_review'),
+                'needs_changes', count(*) filter (where t.stage='needs_changes'),
+                'successfully_done', count(*) filter (where t.stage='successfully_done')
+              ) from tasks t where t.milestone_id=m.id and t.deleted_at is null) as stage_counts
+       from milestones m where m.project_id=$1 and m.deleted_at is null
+       order by m.archived_at nulls first, m.position, m.created_at`,
     [id],
   );
   const decisions = await q(
@@ -360,7 +451,18 @@ export async function listNotifications(db: Db, actor: Actor) {
     db,
     `select n.id, n.kind, n.task_id, n.comment_id, n.comment_revision, n.title, n.payload, n.created_at, n.seen_at, n.actor_id,
             (select display_name from members a where a.id=n.actor_id) as actor_name,
-            (select key from tasks t where t.id=n.task_id) as task_key
+            (select key from tasks t where t.id=n.task_id) as task_key,
+            coalesce(
+              nullif(n.payload->>'project_id', '')::uuid,
+              (select t.project_id from tasks t where t.id=n.task_id)
+            ) as project_id,
+            coalesce(
+              (select p.name from projects p where p.id = coalesce(nullif(n.payload->>'project_id', '')::uuid, (select t.project_id from tasks t where t.id=n.task_id))),
+              null
+            ) as project_name,
+            nullif(n.payload->>'sprint_id', '')::uuid as sprint_id,
+            (select s.name from sprints s where s.id = nullif(n.payload->>'sprint_id', '')::uuid) as sprint_name,
+            nullif(n.payload->>'event_id', '')::uuid as event_id
        from notifications n
        left join comments c on c.id = n.comment_id
        left join comment_recipient_state s on s.comment_id = n.comment_id and s.revision = n.comment_revision and s.recipient_id = n.recipient_id
@@ -390,7 +492,7 @@ export async function todaySummary(db: Db, actor: Actor) {
     `select t.id, t.key, t.title, t.stage, t.due_date, t.project_id, p.name as project_name, t.assignee_id,
             exists(select 1 from blockers b where b.task_id=t.id and b.deleted_at is null and b.resolved_at is null) as has_blocker,
             (t.due_date is not null and t.due_date < (now() at time zone $2)::date) as overdue
-       ${base} and t.stage <> 'approved'
+       ${base} and t.stage <> 'successfully_done'
         and ((t.due_date is not null and t.due_date < (now() at time zone $2)::date)
              or exists(select 1 from blockers b where b.task_id=t.id and b.deleted_at is null and b.resolved_at is null))
       order by t.due_date asc nulls last limit 30`,
@@ -400,7 +502,15 @@ export async function todaySummary(db: Db, actor: Actor) {
     db,
     `select p.id as project_id, p.name as project_name, p.type, p.key_prefix, cm.id, cm.title, cm.target_date,
             (select count(*) from tasks t where t.milestone_id=cm.id and t.deleted_at is null)::int as task_total,
-            (select count(*) from tasks t where t.milestone_id=cm.id and t.deleted_at is null and t.stage='approved')::int as task_approved
+            (select count(*) from tasks t where t.milestone_id=cm.id and t.deleted_at is null and t.stage='successfully_done')::int as task_approved,
+            (select jsonb_build_object(
+                'todo', count(*) filter (where t.stage='todo'),
+                'in_progress', count(*) filter (where t.stage='in_progress'),
+                'ready_for_review', count(*) filter (where t.stage='ready_for_review'),
+                'in_review', count(*) filter (where t.stage='in_review'),
+                'needs_changes', count(*) filter (where t.stage='needs_changes'),
+                'successfully_done', count(*) filter (where t.stage='successfully_done')
+              ) from tasks t where t.milestone_id=cm.id and t.deleted_at is null) as stage_counts
        from projects p
        join lateral (select m.id, m.title, m.target_date from milestones m where m.project_id=p.id and m.deleted_at is null and m.completed_at is null
                       order by (m.id=p.current_milestone_id) desc, m.position limit 1) cm on true

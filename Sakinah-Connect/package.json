@@ -4,6 +4,7 @@
   "private": true,
   "description": "Sakinah Connect - unleash your creation. Private internal workspace for Sakinah Developments.",
   "scripts": {
+    "predev": "tsx scripts/report-requirements.ts",
     "dev": "next dev -p 3100",
     "build": "next build",
     "start": "next start -p 3100",
@@ -11,6 +12,9 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:bootstrap-owner": "tsx scripts/bootstrap-owner.ts",
     "db:seed-sample": "tsx scripts/seed-sample.ts",
+    "db:validate-hierarchy": "tsx scripts/validate-hierarchy.ts",
+    "db:reset-work": "tsx scripts/reset-work-data.ts",
+    "report:requirements": "tsx scripts/report-requirements.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

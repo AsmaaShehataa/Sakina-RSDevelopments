@@ -12,14 +12,21 @@ import { recordCheckResult } from "./checks";
 type Spec = {
   title: string;
   expected: string;
-  stage: "approved" | "ready" | "in_review" | "in_progress" | "needs_changes";
+  stage: "successfully_done" | "approved" | "ready" | "in_review" | "in_progress" | "needs_changes";
   subs: string[];
   doneSubs?: number; // for in_progress tasks
   addAfterReturn?: string[]; // extra open subtasks added after the Owner returned the task
   due?: number; // days from today (Cairo)
-  priority?: "low" | "normal" | "high" | "urgent";
+  priority?: 1 | 3 | 5 | "low" | "normal" | "high" | "urgent";
   blocker?: string;
 };
+
+function mapPriority(p?: Spec["priority"]): 1 | 3 | 5 {
+  if (p === 1 || p === 3 || p === 5) return p;
+  if (p === "low") return 1;
+  if (p === "high" || p === "urgent") return 5;
+  return 3;
+}
 
 const SAMPLE_PROJECTS = [
   {
@@ -101,23 +108,75 @@ export async function loadSampleData(actor: Actor) {
   const clash = await maybeOne(pool(), `select key_prefix from projects where workspace_id=$1 and key_prefix = any($2::text[])`, [actor.workspaceId, [...SAMPLE_PROJECTS, ...PLANNED].map((p) => p.prefix)]);
   if (clash) throw conflict(`A real project already uses the task key ${clash.key_prefix}. Rename it before loading sample data.`, "prefix_clash");
 
+  let sprint = await maybeOne(
+    pool(),
+    `select id from sprints where workspace_id=$1 and status='current' order by created_at limit 1`,
+    [actor.workspaceId],
+  );
+  if (!sprint) {
+    const dept = await one(
+      pool(),
+      `select id from departments where workspace_id=$1 and archived_at is null order by created_at limit 1`,
+      [actor.workspaceId],
+    );
+    const { createSprint } = await import("./sprints");
+    const created = await createSprint(own, {
+      name: "Sample Sprint",
+      included_department_ids: [dept.id],
+      admin_ids: [own.id],
+      starts_on: new Date().toISOString().slice(0, 10),
+      ends_on: new Date(Date.now() + 13 * 86400000).toISOString().slice(0, 10),
+    });
+    await pool().query(`update sprints set status='current' where id=$1`, [created.id]);
+    sprint = { id: created.id };
+  }
+  const sprintDept = (
+    await one(
+      pool(),
+      `select coalesce(
+         (select department_id from sprint_participating_departments where sprint_id=$1 limit 1),
+         (select managing_department_id from sprints where id=$1)
+       ) as id`,
+      [sprint.id],
+    )
+  ).id;
+  // Ensure engineer is sprint member + project-capable
+  await pool().query(`insert into sprint_members (sprint_id, member_id) values ($1,$2) on conflict do nothing`, [sprint.id, eng.id]);
+  await pool().query(`insert into sprint_members (sprint_id, member_id) values ($1,$2) on conflict do nothing`, [sprint.id, own.id]);
+
   const created: Record<string, string[]> = {};
   for (const sp of SAMPLE_PROJECTS) {
-    const project = await createProject(own, { name: sp.name, key_prefix: sp.prefix, type: sp.type, purpose: sp.purpose, assignee_id: eng.id }, { sample: true });
+    const project = await createProject(
+      own,
+      {
+        name: sp.name,
+        key_prefix: sp.prefix,
+        type: sp.type,
+        purpose: sp.purpose,
+        assignee_id: eng.id,
+        sprint_id: sprint.id,
+        department_id: sprintDept,
+      },
+      { sample: true },
+    );
     const ms = await createMilestone(own, { project_id: project.id, title: sp.milestone.title, outcome: sp.milestone.outcome }, { sample: true });
     created[sp.prefix] = [];
     for (const spec of sp.tasks) {
-      const t = await createTask(eng, {
-        project_id: project.id,
-        milestone_id: ms.id,
-        title: spec.title,
-        expected_result: spec.expected,
-        use_expected_as_check: true,
-        assignee_id: eng.id,
-        priority: spec.priority ?? "normal",
-        due_date: spec.due === undefined ? null : cairoDate(spec.due),
-        subtasks: spec.subs.map((title) => ({ title })),
-      }, { sample: true });
+      const t = await createTask(
+        eng,
+        {
+          project_id: project.id,
+          milestone_id: ms.id,
+          title: spec.title,
+          expected_result: spec.expected,
+          use_expected_as_check: true,
+          assignee_id: eng.id,
+          priority: mapPriority(spec.priority),
+          due_date: spec.due === undefined ? null : cairoDate(spec.due),
+          subtasks: spec.subs.map((title) => ({ title })),
+        },
+        { sample: true },
+      );
       created[sp.prefix].push(t.id);
       let v = t.version;
       v = (await changeStage(eng, t.id, { to: "in_progress", expected_version: v })).version;
@@ -135,16 +194,34 @@ export async function loadSampleData(actor: Actor) {
       if (spec.stage === "ready") continue;
       if (spec.stage === "in_review") {
         await changeStage(own, t.id, { to: "in_review", expected_version: cur.version });
-      } else if (spec.stage === "approved") {
-        await changeStage(own, t.id, { to: "approved", expected_version: cur.version });
+      } else if (spec.stage === "approved" || spec.stage === "successfully_done") {
+        await changeStage(own, t.id, { to: "in_review", expected_version: cur.version });
+        const mid = await one(pool(), `select version from tasks where id=$1`, [t.id]);
+        await changeStage(own, t.id, { to: "successfully_done", expected_version: mid.version });
       } else if (spec.stage === "needs_changes") {
-        const r = await changeStage(own, t.id, { to: "needs_changes", expected_version: cur.version });
+        await changeStage(own, t.id, { to: "in_review", expected_version: cur.version });
+        const mid = await one(pool(), `select version from tasks where id=$1`, [t.id]);
+        const r = await changeStage(own, t.id, { to: "needs_changes", expected_version: mid.version, note: "Sample return" });
         for (const title of spec.addAfterReturn ?? []) await createSubtask(eng, t.id, { title });
         void r;
       }
     }
   }
-  for (const pp of PLANNED) await createProject(own, { name: pp.name, key_prefix: pp.prefix, type: pp.type, purpose: pp.purpose, assignee_id: eng.id, status: "planned" }, { sample: true });
+  for (const pp of PLANNED)
+    await createProject(
+      own,
+      {
+        name: pp.name,
+        key_prefix: pp.prefix,
+        type: pp.type,
+        purpose: pp.purpose,
+        assignee_id: eng.id,
+        status: "planned",
+        sprint_id: sprint.id,
+        department_id: sprintDept,
+      },
+      { sample: true },
+    );
 
   // Incoming comments in both directions (more than one panel viewport).
   const hr = created["HR"];

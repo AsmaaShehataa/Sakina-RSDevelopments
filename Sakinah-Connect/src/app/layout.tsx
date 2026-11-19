@@ -20,6 +20,13 @@ export const metadata: Metadata = {
   title: "Sakinah Connect",
   description: "Unleash your creation — private internal workspace for Sakinah Developments.",
   robots: { index: false, follow: false },
+  icons: {
+    icon: [
+      { url: "/icon", type: "image/png" },
+      { url: "/favicon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/apple-icon", type: "image/png" }],
+  },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 

@@ -3,12 +3,14 @@ import { pool, q, one, tx } from "@/lib/server/db";
 import { createWorkspaceWithOwner } from "@/lib/server/bootstrap";
 import { hashPassword, rowToActor, type Actor } from "@/lib/server/auth";
 import { createProject, createMilestone } from "@/lib/server/services/projects";
+import { createSprint } from "@/lib/server/services/sprints";
 import { createTask } from "@/lib/server/services/tasks";
 import { createSubtask, updateSubtask } from "@/lib/server/services/subtasks";
 import { changeStage } from "@/lib/server/services/tasks";
 import { recordCheckResult } from "@/lib/server/services/checks";
+import { addProjectMember } from "@/lib/server/authz";
 
-export type Fx = { workspaceId: string; owner: Actor; engineer: Actor; ownerEmail: string; engineerEmail: string };
+export type Fx = { workspaceId: string; owner: Actor; engineer: Actor; ownerEmail: string; engineerEmail: string; departmentId: string };
 
 const PASSWORD = "correct horse battery";
 export const TEST_PASSWORD = PASSWORD;
@@ -20,21 +22,51 @@ export async function fixture(): Promise<Fx> {
   const engineerEmail = `eng-${tag}@test.local`;
   const hash = await hashPassword(PASSWORD);
   const r0 = await tx((c) => createWorkspaceWithOwner(c, { name: "Muhammad Nasr", email: ownerEmail, hash }));
-  const r = { workspaceId: r0.workspaceId, memberId: r0.ownerId };
+  const r = { workspaceId: r0.workspaceId, memberId: r0.ownerId, departmentId: r0.departmentId };
   const eng = await one(
     pool(),
     `update members set email=$2, password_hash=$3, state='active' where workspace_id=$1 and role='employee' returning *`,
     [r.workspaceId, engineerEmail, await hashPassword(PASSWORD)],
   );
   const ownerRow = await one(pool(), `select * from members where id=$1`, [r.memberId]);
-  return { workspaceId: r.workspaceId, owner: rowToActor(ownerRow), engineer: rowToActor(eng), ownerEmail, engineerEmail };
+  return {
+    workspaceId: r.workspaceId,
+    owner: rowToActor(ownerRow),
+    engineer: rowToActor(eng),
+    ownerEmail,
+    engineerEmail,
+    departmentId: r.departmentId,
+  };
 }
 
-/** Project -> Milestone and a helper to build a Task that satisfies every readiness gate. */
+/** Project -> Milestone under a Current sprint, with the engineer as project member. */
 export async function world(fx: Fx, opts: { prefix?: string } = {}) {
-  const project = await createProject(fx.owner, { name: "People / HR", type: "internal_software", purpose: "Attendance and people operations.", key_prefix: opts.prefix ?? "HR" });
-  const milestone = await createMilestone(fx.owner, { project_id: project.id, title: "Attendance import", outcome: "Attendance can be imported safely." });
-  return { project, milestone };
+  const sprint = await createSprint(fx.owner, {
+    name: `Sprint ${opts.prefix ?? "HR"}`,
+    included_department_ids: [fx.departmentId],
+    admin_ids: [fx.owner.id],
+    starts_on: "2026-01-01",
+    ends_on: "2026-01-14",
+  });
+  await pool().query(`update sprints set status='current' where id=$1`, [sprint.id]);
+  const project = await createProject(fx.owner, {
+    name: "People / HR",
+    type: "internal_software",
+    purpose: "Attendance and people operations.",
+    key_prefix: opts.prefix ?? "HR",
+    sprint_id: sprint.id,
+    department_id: fx.departmentId,
+    assignee_id: fx.engineer.id,
+  });
+  await tx(async (c) => {
+    await addProjectMember(c, project.id, fx.engineer.id, "member");
+  });
+  const milestone = await createMilestone(fx.owner, {
+    project_id: project.id,
+    title: "Attendance import",
+    outcome: "Attendance can be imported safely.",
+  });
+  return { project, milestone, sprint };
 }
 
 export async function makeTask(fx: Fx, w: { project: any; milestone: any }, over: Record<string, unknown> = {}) {

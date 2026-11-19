@@ -1,4 +1,4 @@
-import { tx, one, maybeOne } from "../db";
+import { tx, one, maybeOne, pool } from "../db";
 import type { Actor } from "../auth";
 import { conflict, invalid, notFound, parse } from "../errors";
 import {
@@ -19,6 +19,7 @@ import {
   checkResultSchema,
   checkUpdateSchema,
   linkCreateSchema,
+  probeLinkSchema,
 } from "../../shared/validation";
 import { REVIEWED_STAGES } from "../../shared/constants";
 
@@ -140,6 +141,7 @@ export async function addLink(actor: Actor, taskId: string, input: unknown) {
     const t = await lockTask(c, actor, taskId);
     assertWritable(t);
     const row = await one(c, `insert into task_links (workspace_id, task_id, kind, label, url, created_by) values ($1,$2,$3,$4,$5,$6) returning *`, [actor.workspaceId, taskId, d.kind ?? "review", d.label, d.url, actor.id]);
+    await c.query(`update tasks set updated_at=now(), version=version+1 where id=$1`, [taskId]);
     await logActivity(c, actor, { action: "link.added", entityType: "task", entityId: taskId, projectId: t.project_id, milestoneId: t.milestone_id, taskId, newValues: { label: d.label, url: d.url } });
     return row;
   });
@@ -151,9 +153,74 @@ export async function deleteLink(actor: Actor, linkId: string) {
     const t = await lockTask(c, actor, l.task_id);
     assertWritable(t);
     await c.query(`update task_links set deleted_at=now() where id=$1`, [linkId]);
+    await c.query(`update tasks set updated_at=now(), version=version+1 where id=$1`, [t.id]);
     await logActivity(c, actor, { action: "link.removed", entityType: "task", entityId: t.id, projectId: t.project_id, milestoneId: t.milestone_id, taskId: t.id, oldValues: { label: l.label, url: l.url } });
     return { ok: true };
   });
+}
+
+/** Reachability-only probe for a verification URL already on the task. Not a functional test. */
+export async function probeTaskLink(actor: Actor, taskId: string, input: unknown) {
+  const d = parse(probeLinkSchema, input);
+  const { requireProjectMember } = await import("../authz");
+  const task = await maybeOne(
+    pool(),
+    `select id, project_id from tasks where id=$1 and workspace_id=$2 and deleted_at is null`,
+    [taskId, actor.workspaceId],
+  );
+  if (!task) throw notFound("Task");
+  await requireProjectMember(pool(), actor, task.project_id);
+  let url = d.url;
+  if (d.link_id) {
+    const link = await maybeOne(
+      pool(),
+      `select * from task_links where id=$1 and task_id=$2 and workspace_id=$3 and deleted_at is null`,
+      [d.link_id, taskId, actor.workspaceId],
+    );
+    if (!link) throw notFound("Link");
+    url = link.url as string;
+  } else if (url) {
+    const link = await maybeOne(
+      pool(),
+      `select 1 from task_links where task_id=$1 and workspace_id=$2 and url=$3 and deleted_at is null`,
+      [taskId, actor.workspaceId, url],
+    );
+    if (!link) throw invalid("Add the URL as a task link before probing it.", { fields: { url: "Unknown link" } });
+  }
+  if (!url) throw invalid("Provide a link to probe.", { fields: { url: "Required" } });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  const started = Date.now();
+  try {
+    let res = await fetch(url, {
+      method: "HEAD",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { "user-agent": "SakinahConnect-LinkProbe/1.0" },
+    });
+    // Some hosts reject HEAD — fall back to GET without reading the body.
+    if (res.status === 405 || res.status === 501) {
+      res = await fetch(url, {
+        method: "GET",
+        redirect: "follow",
+        signal: controller.signal,
+        headers: { "user-agent": "SakinahConnect-LinkProbe/1.0" },
+      });
+    }
+    const ok = res.status >= 200 && res.status < 400;
+    return { ok, status: res.status, ms: Date.now() - started, url };
+  } catch (e: any) {
+    return {
+      ok: false,
+      status: 0,
+      ms: Date.now() - started,
+      url,
+      error: e?.name === "AbortError" ? "timeout" : "network",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ------------------------------------------------------------------ blockers

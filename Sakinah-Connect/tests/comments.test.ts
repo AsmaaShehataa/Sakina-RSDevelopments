@@ -129,4 +129,16 @@ describe("13. Edits and deletion", () => {
     const n = await listNotifications(pool(), fx.engineer);
     expect(n.items.find((x: any) => x.comment_id === c.id).kind).toBe("mention");
   });
+
+  it("normalizes @email mentions to display names and still notifies", async () => {
+    const { fx, t } = await setup();
+    const email = fx.engineer.email;
+    expect(email).toBeTruthy();
+    const c = await createComment(fx.owner, t.id, { body: `Hi @${email}` });
+    const rev = await one(pool(), `select body, mentions from comment_revisions where comment_id=$1`, [c.id]);
+    expect(rev.body).toBe(`Hi @${fx.engineer.displayName}`);
+    expect(rev.mentions).toEqual([fx.engineer.id]);
+    const n = await listNotifications(pool(), fx.engineer);
+    expect(n.items.find((x: any) => x.comment_id === c.id).kind).toBe("mention");
+  });
 });

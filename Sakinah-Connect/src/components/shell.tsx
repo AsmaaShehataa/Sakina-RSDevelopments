@@ -2,23 +2,28 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bell, ChevronRight, FolderKanban, Globe, LayoutDashboard, ListChecks, LogOut, Menu as MenuIcon, MessageSquareText, Search, Settings as SettingsIcon, Sun, X } from "lucide-react";
+import { Bell, Building2, ChevronRight, FolderKanban, Globe, LayoutDashboard, ListChecks, LogOut, MessageSquareText, Search, Settings as SettingsIcon, Sun, Timer, X } from "lucide-react";
 import { useT } from "@/lib/client/i18n";
 import { api, get, post, useApi, useDebounced, invalidateAll } from "@/lib/client/api";
 import { Avatar, Menu, Spinner, StageChip } from "./ui";
 import { useSession, useToast } from "./providers";
 import { fmtTime } from "@/lib/shared/format";
+import { notificationHref, notificationKindKey } from "@/lib/client/notifications";
 import { TaskPanelHost } from "./task-panel";
 
 // ------------------------------------------------------------------ breadcrumbs
-type Crumb = { label: string; href?: string };
+export type Crumb = { label: string; href?: string };
 const CrumbCtx = createContext<{ crumbs: Crumb[]; set: (c: Crumb[]) => void }>({ crumbs: [], set: () => {} });
+export function useCrumbSetter() {
+  return useContext(CrumbCtx).set;
+}
 export function useCrumbs(crumbs: Crumb[]) {
   const { set } = useContext(CrumbCtx);
   const key = JSON.stringify(crumbs);
   useEffect(() => {
     set(crumbs);
-    return () => set([]);
+    // Do not clear on unmount — nested surfaces (task panel) may replace crumbs;
+    // the next page/effect sets the correct trail.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 }
@@ -117,6 +122,7 @@ function Bell_() {
   const ref = useRef<HTMLDivElement>(null);
   const { error } = useToast();
   const unread = data?.unread ?? session?.badges.notifications_unread ?? 0;
+  const preview = (data?.items ?? []).slice(0, 8);
 
   useEffect(() => {
     if (!open) return;
@@ -130,31 +136,32 @@ function Bell_() {
     };
   }, [open]);
 
-  const toggle = async () => {
-    const next = !open;
-    setOpen(next);
-    if (next && unread) {
-      try {
-        await post("/notifications/seen", {});
+  const toggle = () => setOpen((v) => !v);
+
+  const go = async (n: any) => {
+    setOpen(false);
+    try {
+      if (!n.seen_at) {
+        await post("/notifications/seen", { ids: [n.id] });
         reload();
         refresh();
-      } catch (e) {
-        error(e);
       }
+    } catch (e) {
+      error(e);
     }
+    router.push(notificationHref(n));
   };
-  const go = (n: any) => {
-    setOpen(false);
-    if (n.task_key) router.push(`/tasks/${n.task_key}${n.comment_id ? `?comment=${n.comment_id}` : ""}`);
-  };
+
   const dismissAll = async () => {
     try {
       await post("/notifications/dismiss", {});
       reload();
+      refresh();
     } catch (e) {
       error(e);
     }
   };
+
   return (
     <div className="bell" ref={ref}>
       <button className="icon-btn" onClick={toggle} aria-label={t("notifications.title")} aria-expanded={open}>
@@ -165,20 +172,33 @@ function Bell_() {
         <div className="bell-pop" role="dialog" aria-label={t("notifications.title")}>
           <div className="bell-head">
             <strong>{t("notifications.title")}</strong>
-            {!!data?.items.length && (
-              <button className="link small" onClick={dismissAll}>
-                {t("notifications.dismiss_all")}
-              </button>
-            )}
+            <div className="row gap8">
+              {!!data?.items.length && (
+                <button className="link small" onClick={dismissAll}>
+                  {t("notifications.dismiss_all")}
+                </button>
+              )}
+            </div>
           </div>
           <div className="bell-body">
-            {!data?.items.length && <div className="empty-sm muted">{t("notifications.empty")}</div>}
-            {data?.items.map((n) => (
-              <button key={n.id} className={`bell-item${n.seen_at ? "" : " unseen"}`} onClick={() => go(n)}>
-                <span className="small">{n.title}</span>
-                <span className="muted tiny">{fmtTime(n.created_at, lang, session?.workspace.timezone)}</span>
+            {!preview.length && <div className="empty-sm muted">{t("notifications.empty")}</div>}
+            {preview.map((n) => (
+              <button key={n.id} type="button" className={`bell-item${n.seen_at ? "" : " unseen"}`} onClick={() => go(n)}>
+                <div className="bell-item-top">
+                  <span className="chip gray bell-kind">{t(`notifications.kind.${notificationKindKey(n.kind)}`)}</span>
+                  {!n.seen_at && <span className="bell-unread-dot" aria-hidden />}
+                </div>
+                <span className="small bell-title">{n.title}</span>
+                <span className="muted tiny">
+                  {[n.actor_name, fmtTime(n.created_at, lang, session?.workspace.timezone)].filter(Boolean).join(" · ")}
+                </span>
               </button>
             ))}
+          </div>
+          <div className="bell-foot">
+            <Link href="/notifications" className="link small" onClick={() => setOpen(false)}>
+              {t("notifications.view_all")}
+            </Link>
           </div>
         </div>
       )}
@@ -189,15 +209,20 @@ function Bell_() {
 // ------------------------------------------------------------------ shell
 const ADMIN_NAV = [
   { href: "/admin", key: "nav.admin", icon: LayoutDashboard },
+  { href: "/departments", key: "nav.departments", icon: Building2 },
+  { href: "/sprints", key: "nav.sprints", icon: Timer },
   { href: "/projects", key: "nav.projects", icon: FolderKanban },
   { href: "/reviews", key: "nav.reviews", icon: MessageSquareText },
+  { href: "/notifications", key: "nav.notifications", icon: Bell },
   { href: "/today", key: "nav.today", icon: Sun },
 ];
 const USER_NAV = [
   { href: "/today", key: "nav.today", icon: Sun },
+  { href: "/sprints", key: "nav.sprints", icon: Timer },
   { href: "/projects", key: "nav.projects", icon: FolderKanban },
   { href: "/my-work", key: "nav.my_work", icon: ListChecks },
   { href: "/reviews", key: "nav.reviews", icon: MessageSquareText },
+  { href: "/notifications", key: "nav.notifications", icon: Bell },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -212,6 +237,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => setDrawer(false), [pathname]);
 
+  // Session is loaded client-side; keep nav stable across SSR + first paint to avoid hydration mismatch.
+  const [navReady, setNavReady] = useState(false);
+  useEffect(() => setNavReady(true), []);
+
   const setLang = async (l: "en" | "ar") => {
     try {
       await api("PATCH", "/me/preferences", { language: l });
@@ -224,10 +253,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
   void toast;
 
-  const nav = isAdmin ? ADMIN_NAV : USER_NAV;
+  const nav = navReady && session ? (isAdmin ? ADMIN_NAV : USER_NAV) : USER_NAV;
   const isActive = (href: string) => pathname === href || (href !== "/today" && href !== "/admin" && pathname.startsWith(href));
   const me = session?.me;
   const ready = session?.badges.reviews_ready ?? 0;
+  const notifUnread = session?.badges.notifications_unread ?? 0;
 
   const sidebar = (
     <aside className={`sidebar${drawer ? " open" : ""}`} aria-label="Main">
@@ -244,6 +274,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <n.icon size={16} />
             <span className="grow">{t(n.key)}</span>
             {n.href === "/reviews" && ready > 0 && <span className="nav-badge" aria-label={t("nav.reviews_badge", { n: ready })}>{ready}</span>}
+            {n.href === "/notifications" && notifUnread > 0 && (
+              <span className="nav-badge" aria-label={t("nav.notifications_badge", { n: notifUnread })}>
+                {notifUnread > 99 ? "99+" : notifUnread}
+              </span>
+            )}
           </Link>
         ))}
       </nav>
@@ -272,17 +307,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
         <div className="main">
           <header className="header">
-            <button className="icon-btn only-mobile" onClick={() => setDrawer(true)} aria-label={t("nav.menu")}>
-              <MenuIcon size={16} />
-            </button>
-            <nav className="crumbs" aria-label="Breadcrumb">
-              {crumbs.map((c, i) => (
-                <span key={i} className="crumb">
-                  {i > 0 && <ChevronRight size={12} className="flip" />}
-                  {c.href && i < crumbs.length - 1 ? <Link href={c.href}>{c.label}</Link> : <span className={i === crumbs.length - 1 ? "strong" : ""}>{c.label}</span>}
-                </span>
-              ))}
-            </nav>
+            <div className="header-trail">
+              <div className="header-brand">{session?.workspace.name ?? "Sakinah Connect"}</div>
+              <nav className="crumbs" aria-label="Breadcrumb">
+                {crumbs.map((c, i) => (
+                  <span key={i} className="crumb">
+                    {i > 0 && <ChevronRight size={12} className="flip" />}
+                    {c.href && i < crumbs.length - 1 ? <Link href={c.href}>{c.label}</Link> : <span className={i === crumbs.length - 1 ? "strong" : ""}>{c.label}</span>}
+                  </span>
+                ))}
+              </nav>
+            </div>
             <SearchBox />
             <Menu
               label={t("language.label")}

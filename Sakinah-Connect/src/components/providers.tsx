@@ -10,7 +10,7 @@ export type Member = {
   id: string;
   display_name: string;
   email: string | null;
-  role: "super_admin" | "manager" | "employee";
+  role: "super_admin" | "employee" | "manager";
   state: "pending" | "active" | "inactive";
   is_protected: boolean;
   version: number;
@@ -20,6 +20,13 @@ export type Session = {
   me: Member & { preferences: { language?: "en" | "ar"; preferred_view?: string; notifications?: Record<string, boolean> } };
   workspace: { id: string; name: string; company_name: string; primary_language: "en" | "ar"; secondary_language: "en" | "ar" | null; timezone: string; date_format: string; time_format: "12-hour" | "24-hour"; version: number };
   members: Member[];
+  capabilities?: {
+    is_super_admin: boolean;
+    department_admin_ids: string[];
+    sprint_admin_ids: string[];
+    primary_department_id: string | null;
+    home_path: string;
+  };
   badges: { reviews_ready: number; reviews_in_review: number; notifications_unread: number };
 };
 
@@ -52,7 +59,7 @@ type ConfirmOpts = { title: string; message: string; confirmLabel?: string; dang
 const ConfirmContext = createContext<(o: ConfirmOpts) => Promise<boolean>>(async () => false);
 export const useConfirm = () => useContext(ConfirmContext);
 
-const PUBLIC_PATHS = ["/login", "/activate", "/reset"];
+const PUBLIC_PATHS = ["/login", "/activate", "/reset", "/forgot"];
 
 function Inner({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -111,8 +118,9 @@ function Inner({ children }: { children: ReactNode }) {
       session: data,
       refresh,
       isOwner: role === "super_admin",
-      isAdmin: role === "super_admin" || role === "manager",
-      canReview: role === "super_admin" || role === "manager",
+      // UI hint only — domain authority is membership-scoped on the server
+      isAdmin: role === "super_admin",
+      canReview: role === "super_admin",
       memberName: (id) => (id ? (members?.find((m) => m.id === id)?.display_name ?? "") : ""),
     };
   }, [data, refresh, members]);

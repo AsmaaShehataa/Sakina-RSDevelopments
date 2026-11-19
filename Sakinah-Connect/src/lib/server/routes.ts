@@ -13,6 +13,11 @@ import * as comments from "./services/comments";
 import * as files from "./services/attachments";
 import * as trash from "./services/trash";
 import * as sample from "./services/sample";
+import * as sprints from "./services/sprints";
+import * as departments from "./services/departments";
+import * as projectRequests from "./services/project-requests";
+import * as rollover from "./services/rollover";
+import * as projectEvents from "./services/project-events";
 import { isPreviewable, LIMITS } from "../shared/constants";
 import fs from "node:fs";
 
@@ -73,7 +78,14 @@ route("GET", "/today", async ({ actor }) => R.todaySummary(pool(), actor));
 
 // ------------------------------------------------------------------ projects & milestones
 route("GET", "/projects", async ({ actor, query }) =>
-  R.listProjects(pool(), actor, { type: query.get("type") ?? undefined, status: query.get("status") ?? undefined, q: query.get("q") ?? undefined, archived: query.get("archived") ?? undefined, sort: query.get("sort") ?? undefined }),
+  R.listProjects(pool(), actor, {
+    type: query.get("type") ?? undefined,
+    status: query.get("status") ?? undefined,
+    q: query.get("q") ?? undefined,
+    archived: query.get("archived") ?? undefined,
+    sort: query.get("sort") ?? undefined,
+    sprint_id: query.get("sprint_id") ?? undefined,
+  }),
 );
 route("POST", "/projects", async ({ actor, json }) => {
   const p = await projects.createProject(actor, await json());
@@ -95,6 +107,8 @@ route("GET", "/projects/:id/activity", async ({ actor, params, query }) => trash
 route("POST", "/milestones", async ({ actor, json }) => projects.createMilestone(actor, await json()), { idempotent: true });
 route("PATCH", "/milestones/:id", async ({ actor, params, json }) => projects.updateMilestone(actor, params.id, await json()));
 route("DELETE", "/milestones/:id", async ({ actor, params, query }) => projects.deleteMilestone(actor, params.id, flag(query.get("confirm"))));
+route("POST", "/milestones/:id/archive", async ({ actor, params }) => projects.archiveMilestone(actor, params.id, true));
+route("POST", "/milestones/:id/unarchive", async ({ actor, params }) => projects.archiveMilestone(actor, params.id, false));
 route("POST", "/milestones/:id/move", async ({ actor, params, json }) => {
   const b = await json();
   return projects.moveMilestone(actor, params.id, String(b.project_id), !!b.confirm_reopen);
@@ -144,6 +158,7 @@ route("POST", "/checks/:id/result", async ({ actor, params, json }) => checks.re
 route("POST", "/tasks/:id/verify-expected", async ({ actor, params, json }) => checks.verifyExpectedResult(actor, params.id, await json()));
 
 route("POST", "/tasks/:id/links", async ({ actor, params, json }) => checks.addLink(actor, params.id, await json()));
+route("POST", "/tasks/:id/probe-link", async ({ actor, params, json }) => checks.probeTaskLink(actor, params.id, await json()));
 route("DELETE", "/links/:id", async ({ actor, params }) => checks.deleteLink(actor, params.id));
 
 route("POST", "/tasks/:id/blockers", async ({ actor, params, json }) => checks.addBlocker(actor, params.id, await json()), { idempotent: true });
@@ -211,8 +226,14 @@ route("GET", "/attachments/:id/content", async ({ actor, params, query, req }) =
 
 // ------------------------------------------------------------------ notifications, deleted items, sample data
 route("GET", "/notifications", async ({ actor }) => R.listNotifications(pool(), actor));
-route("POST", "/notifications/seen", async ({ actor, json }) => trash.markNotifications(actor, "seen", (await json()).ids));
-route("POST", "/notifications/dismiss", async ({ actor, json }) => trash.markNotifications(actor, "dismiss", (await json()).ids));
+route("POST", "/notifications/seen", async ({ actor, json }) => {
+  const body = (await json().catch(() => ({}))) as { ids?: string[] };
+  return trash.markNotifications(actor, "seen", body.ids);
+});
+route("POST", "/notifications/dismiss", async ({ actor, json }) => {
+  const body = (await json().catch(() => ({}))) as { ids?: string[] };
+  return trash.markNotifications(actor, "dismiss", body.ids);
+});
 
 route("GET", "/deleted", async ({ actor }) => R.listDeleted(pool(), actor));
 route("POST", "/deleted/restore", async ({ actor, json }) => {
@@ -224,3 +245,106 @@ route("POST", "/deleted/restore", async ({ actor, json }) => {
 route("GET", "/sample", async ({ actor }) => sample.sampleStatus(actor));
 route("POST", "/sample", async ({ actor }) => (requireOwner(actor), sample.loadSampleData(actor)));
 route("DELETE", "/sample", async ({ actor }) => sample.removeSampleData(actor));
+
+// ---- departments
+route("GET", "/departments", async ({ actor }) => departments.listDepartments(actor));
+route("GET", "/departments/members", async ({ actor, query }) => {
+  const raw = query.get("ids") || query.get("department_ids") || "";
+  const ids = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return departments.listMembersByDepartments(actor, ids);
+});
+route("GET", "/departments/unassigned-members", async ({ actor }) => departments.listUnassignedMembers(actor));
+route("POST", "/departments", async ({ actor, json }) => departments.createDepartment(actor, await json()), { idempotent: true });
+route("GET", "/departments/:id", async ({ actor, params }) => departments.getDepartment(actor, params.id));
+route("PATCH", "/departments/:id", async ({ actor, params, json }) => departments.updateDepartment(actor, params.id, await json()));
+route("POST", "/departments/:id/archive", async ({ actor, params }) => departments.archiveDepartment(actor, params.id));
+route("DELETE", "/departments/:id", async ({ actor, params }) => departments.deleteDepartment(actor, params.id));
+route("POST", "/departments/:id/members", async ({ actor, params, json }) =>
+  departments.upsertDepartmentMember(actor, params.id, await json()),
+);
+route("DELETE", "/departments/:id/members/:memberId", async ({ actor, params }) =>
+  departments.removeDepartmentMember(actor, params.id, params.memberId),
+);
+route("POST", "/departments/:id/admins/:memberId", async ({ actor, params }) =>
+  departments.setDepartmentAdmin(actor, params.id, params.memberId, true),
+);
+route("DELETE", "/departments/:id/admins/:memberId", async ({ actor, params }) =>
+  departments.setDepartmentAdmin(actor, params.id, params.memberId, false),
+);
+
+// ---- sprints
+route("GET", "/sprints", async ({ actor }) => sprints.listSprints(actor));
+route("POST", "/sprints", async ({ actor, json }) => sprints.createSprint(actor, await json()), { idempotent: true });
+route("GET", "/sprints/:id", async ({ actor, params }) => sprints.getSprint(actor, params.id));
+route("PATCH", "/sprints/:id", async ({ actor, params, json }) => sprints.updateSprint(actor, params.id, await json()));
+route("DELETE", "/sprints/:id", async ({ actor, params, query }) =>
+  sprints.deleteSprint(actor, params.id, flag(query.get("confirm"))),
+);
+route("POST", "/sprints/:id/members", async ({ actor, params, json }) => sprints.addSprintMembers(actor, params.id, await json()));
+route("DELETE", "/sprints/:id/members/:memberId", async ({ actor, params }) =>
+  sprints.removeSprintMember(actor, params.id, params.memberId),
+);
+route("POST", "/sprints/:id/admins/:memberId", async ({ actor, params }) =>
+  sprints.setSprintAdmin(actor, params.id, params.memberId, true),
+);
+route("DELETE", "/sprints/:id/admins/:memberId", async ({ actor, params }) =>
+  sprints.setSprintAdmin(actor, params.id, params.memberId, false),
+);
+route("GET", "/sprints/:id/member-picker", async ({ actor, params, query }) =>
+  sprints.sprintMemberPicker(actor, params.id, query.get("project_id") ?? undefined),
+);
+route("GET", "/sprints/:id/closure-preview", async ({ actor, params }) => rollover.closurePreview(actor, params.id));
+route("POST", "/sprints/:id/close", async ({ actor, params, json }) => rollover.closeSprint(actor, params.id, await json()), {
+  idempotent: true,
+});
+
+// ---- project requests
+route("GET", "/project-requests", async ({ actor, query }) =>
+  projectRequests.listRequests(actor, { sprint_id: query.get("sprint_id") ?? undefined }),
+);
+route("POST", "/project-requests", async ({ actor, json }) => projectRequests.createRequest(actor, await json()), {
+  idempotent: true,
+});
+route("POST", "/project-requests/:id/review", async ({ actor, params, json }) =>
+  projectRequests.reviewRequest(actor, params.id, await json()),
+);
+route("PATCH", "/project-requests/:id", async ({ actor, params, json }) =>
+  projectRequests.resubmitRequest(actor, params.id, await json()),
+);
+
+// ---- project members
+route("POST", "/projects/:id/members", async ({ actor, params, json }) =>
+  projectRequests.addProjectMemberRoute(actor, params.id, await json()),
+);
+route("DELETE", "/projects/:id/members/:memberId", async ({ actor, params }) =>
+  projectRequests.removeProjectMemberRoute(actor, params.id, params.memberId),
+);
+
+// ---- rollover
+route("POST", "/tasks/:id/rollover", async ({ actor, params, json }) => rollover.rolloverTask(actor, params.id, await json()), {
+  idempotent: true,
+});
+route("POST", "/milestones/:id/rollover", async ({ actor, params, json }) =>
+  rollover.rolloverMilestone(actor, params.id, await json()),
+);
+
+// ---- drive links
+route("POST", "/tasks/:id/drive-links", async ({ actor, params, json }) =>
+  projectEvents.addDriveLink(actor, params.id, await json()),
+);
+
+// ---- project / task events (meetings, visits, interviews)
+route("GET", "/projects/:id/events", async ({ actor, params }) => projectEvents.listEvents(actor, params.id));
+route("POST", "/projects/:id/events", async ({ actor, params, json }) =>
+  projectEvents.createEvent(actor, { ...(await json()), project_id: params.id }),
+);
+route("GET", "/tasks/:id/events", async ({ actor, params }) =>
+  projectEvents.listTaskEvents(actor, await R.resolveTaskId(pool(), actor, params.id)),
+);
+route("POST", "/events/:id/cancel", async ({ actor, params }) => projectEvents.cancelEvent(actor, params.id));
+
+// ---- admin dashboard stats
+route("GET", "/admin/dashboard", async ({ actor, query }) => projectEvents.adminDashboard(actor, Object.fromEntries(query.entries())));

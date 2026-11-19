@@ -73,14 +73,14 @@ describe("Owner/Engineer permissions over HTTP", () => {
     const t = await makeReady(fx, await world(fx));
     const eng = await signIn(fx.engineerEmail);
     const own = await signIn(fx.ownerEmail);
-    const bad = await call("POST", `/tasks/${t.id}/stage`, { cookie: eng, body: { to: "approved", expected_version: t.version } });
+    const bad = await call("POST", `/tasks/${t.id}/stage`, { cookie: eng, body: { to: "successfully_done", expected_version: t.version } });
     expect(bad.status).toBe(403);
-    expect(bad.json.error.code).toBe("owner_only_stage");
-    const forged = await call("PATCH", `/tasks/${t.id}`, { cookie: eng, body: { expected_version: t.version, stage: "approved", approved_by: fx.engineer.id } });
+    expect(["owner_only_stage", "project_admin_only", "self_approval"]).toContain(bad.json.error.code);
+    const forged = await call("PATCH", `/tasks/${t.id}`, { cookie: eng, body: { expected_version: t.version, stage: "successfully_done", approved_by: fx.engineer.id } });
     expect(forged.status).toBe(422);
-    const ok = await call("POST", `/tasks/${t.id}/stage`, { cookie: own, body: { to: "approved", expected_version: t.version, expected_review_version: t.review_version } });
+    const ok = await call("POST", `/tasks/${t.id}/stage`, { cookie: own, body: { to: "successfully_done", expected_version: t.version, expected_review_version: t.review_version } });
     expect(ok.status).toBe(200);
-    expect(ok.json.stage).toBe("approved");
+    expect(ok.json.stage).toBe("successfully_done");
   });
 
   it("the Engineer cannot reach Owner administration or Owner-only sample loading", async () => {

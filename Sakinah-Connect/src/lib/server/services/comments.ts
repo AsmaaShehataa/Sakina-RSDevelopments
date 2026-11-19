@@ -6,9 +6,34 @@ import { assertWritable, logActivity, lockTask, notify, activeMembers, type Task
 import { commentCreateSchema, commentUpdateSchema } from "../../shared/validation";
 import { resolveTaskId } from "../readmodels";
 
-function findMentions(body: string, members: { id: string; display_name: string }[]) {
+type MentionMember = { id: string; display_name: string; email?: string | null };
+
+function escapeRegExp(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Rewrite `@email` tokens to `@Display Name` so stored comments stay readable. */
+function normalizeMentions(body: string, members: MentionMember[]) {
+  let out = body;
+  const withEmail = members
+    .filter((m) => m.email)
+    .slice()
+    .sort((a, b) => (b.email!.length - a.email!.length));
+  for (const m of withEmail) {
+    out = out.replace(new RegExp("@" + escapeRegExp(m.email!), "gi"), "@" + m.display_name);
+  }
+  return out;
+}
+
+function findMentions(body: string, members: MentionMember[]) {
   const lower = body.toLowerCase();
-  return members.filter((m) => lower.includes(("@" + m.display_name).toLowerCase())).map((m) => m.id);
+  return members
+    .filter((m) => {
+      if (lower.includes(("@" + m.display_name).toLowerCase())) return true;
+      if (m.email && lower.includes(("@" + m.email).toLowerCase())) return true;
+      return false;
+    })
+    .map((m) => m.id);
 }
 
 async function fanOut(c: PoolClient, actor: Actor, task: TaskRow, commentId: string, revision: number, body: string, mentions: string[]) {
@@ -52,15 +77,16 @@ export async function postCommentTx(
     const p = await maybeOne(c, `select 1 from comments where id=$1 and task_id=$2`, [d.parent_comment_id, task.id]);
     if (!p) throw invalid("That comment is not part of this task.");
   }
-  const members = await activeMembers(c, task.workspace_id);
-  const mentions = findMentions(d.body, members as any);
+  const members = (await activeMembers(c, task.workspace_id)) as MentionMember[];
+  const body = normalizeMentions(d.body, members);
+  const mentions = findMentions(body, members);
   const cm = await one(c, `insert into comments (workspace_id, task_id, subtask_id, parent_comment_id, author_id) values ($1,$2,$3,$4,$5) returning *`, [task.workspace_id, task.id, d.subtask_id ?? null, d.parent_comment_id ?? null, actor.id]);
-  await c.query(`insert into comment_revisions (comment_id, revision, body, mentions) values ($1,1,$2,$3)`, [cm.id, d.body, mentions]);
+  await c.query(`insert into comment_revisions (comment_id, revision, body, mentions) values ($1,1,$2,$3)`, [cm.id, body, mentions]);
   if (d.attachment_ids?.length) {
     const r = await c.query(`update attachments set comment_id=$1 where id = any($2::uuid[]) and task_id=$3 and uploader_id=$4 and comment_id is null and deleted_at is null`, [cm.id, d.attachment_ids, task.id, actor.id]);
     if (r.rowCount !== d.attachment_ids.length) throw invalid("One or more attachments are not available to attach to this comment.");
   }
-  await fanOut(c, actor, task, cm.id, 1, d.body, mentions);
+  await fanOut(c, actor, task, cm.id, 1, body, mentions);
   await logActivity(c, actor, { action: "comment.created", entityType: "comment", entityId: cm.id, projectId: task.project_id, milestoneId: task.milestone_id, taskId: task.id });
   return cm;
 }
@@ -88,12 +114,14 @@ export async function editComment(actor: Actor, commentId: string, input: unknow
     const cur = await one(c, `select body from comment_revisions where comment_id=$1 and revision=$2`, [commentId, cm.current_revision]);
     if (cur.body === d.body) return cm;
     const rev = cm.current_revision + 1;
-    const members = await activeMembers(c, t.workspace_id);
-    const mentions = findMentions(d.body, members as any);
-    await c.query(`insert into comment_revisions (comment_id, revision, body, mentions) values ($1,$2,$3,$4)`, [commentId, rev, d.body, mentions]);
+    const members = (await activeMembers(c, t.workspace_id)) as MentionMember[];
+    const body = normalizeMentions(d.body, members);
+    if (cur.body === body) return cm;
+    const mentions = findMentions(body, members);
+    await c.query(`insert into comment_revisions (comment_id, revision, body, mentions) values ($1,$2,$3,$4)`, [commentId, rev, body, mentions]);
     const row = await one(c, `update comments set current_revision=$2, edited_at=now() where id=$1 returning *`, [commentId, rev]);
     // New wording is new to every recipient again; prior revision receipts stay as history only.
-    await fanOut(c, actor, t, commentId, rev, d.body, mentions);
+    await fanOut(c, actor, t, commentId, rev, body, mentions);
     await logActivity(c, actor, { action: "comment.edited", entityType: "comment", entityId: commentId, projectId: t.project_id, milestoneId: t.milestone_id, taskId: t.id, note: `Revision ${rev}` });
     return row;
   });

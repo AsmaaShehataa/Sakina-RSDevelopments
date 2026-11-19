@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { AuthCard } from "@/components/auth-card";
@@ -16,7 +17,6 @@ export default function LoginPage() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [forgotHint, setForgotHint] = useState(false);
 
   useEffect(() => {
     api("POST", "/auth/logout", {}).catch(() => null);
@@ -26,7 +26,6 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    setForgotHint(false);
     try {
       const info = await api<{ me: { role: string } }>("POST", "/auth/login", { email, password });
       const next = params.get("next");
@@ -58,9 +57,9 @@ export default function LoginPage() {
         <div className="field">
           <div className="auth-label-row">
             <label htmlFor="pw">{t("auth.password")}</label>
-            <button type="button" className="auth-forgot" onClick={() => setForgotHint(true)}>
+            <Link href="/forgot" className="auth-forgot">
               {t("auth.forgot")}
-            </button>
+            </Link>
           </div>
           <div className="input-icon">
             <input
@@ -77,11 +76,6 @@ export default function LoginPage() {
             </button>
           </div>
         </div>
-        {forgotHint && !error && (
-          <div className="hint auth-forgot-hint" role="status">
-            {t("auth.forgot_hint")}
-          </div>
-        )}
         {error && (
           <div className="field-error" role="alert">
             {error}

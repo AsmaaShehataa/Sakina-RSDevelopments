@@ -342,7 +342,7 @@ function AccountTab() {
 
       <div className="card">
         <strong style={{ display: "block", marginBottom: 12 }}>{t("settings.notifications")}</strong>
-        {(["assigned", "review", "comments", "blockers"] as const).map((k) => (
+        {(["assigned", "review", "comments", "blockers", "events"] as const).map((k) => (
           <label key={k} className="row gap8" style={{ marginBottom: 8 }}>
             <input type="checkbox" checked={prefs[k] !== false} onChange={(e) => setNotif(k, e.target.checked)} />
             <span className="small">{t(`settings.notif.${k}`)}</span>

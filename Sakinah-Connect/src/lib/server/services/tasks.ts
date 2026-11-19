@@ -32,7 +32,7 @@ import {
   taskMoveSchema,
   taskUpdateSchema,
 } from "../../shared/validation";
-import { OWNER_ONLY_STAGES, REVIEWED_STAGES, STAGE_LABELS, TRANSITIONS, type Stage } from "../../shared/constants";
+import { REVIEWED_STAGES, STAGE_LABELS, TRANSITIONS, type Stage } from "../../shared/constants";
 import { listTasks } from "../readmodels";
 import { postCommentTx } from "./comments";
 
@@ -44,20 +44,46 @@ export async function getTaskItem(db: Db, actor: Actor, id: string) {
 
 // ------------------------------------------------------------------ create
 export async function createTaskTx(c: PoolClient, actor: Actor, d: ReturnType<typeof taskCreateSchema.parse>, opts: { sample?: boolean; at?: Date } = {}) {
+  const { requireProjectMember, assertProjectSprintOpen } = await import("../authz");
   const project = await lockProject(c, actor, d.project_id);
+  await requireProjectMember(c, actor, project.id);
+  await assertProjectSprintOpen(c, project.id);
   const ms = await lockMilestone(c, actor, d.milestone_id);
   if (ms.project_id !== project.id) throw invalid("That milestone does not belong to the selected project.", { fields: { milestone_id: "Milestone is not in this project" } });
-  await assertAssignable(c, actor.workspaceId, d.assignee_id);
+  await assertAssignable(c, actor.workspaceId, d.assignee_id, { projectId: project.id });
   const counter = await one(c, `update projects set task_counter = task_counter + 1 where id=$1 returning task_counter`, [project.id]);
   const seq = counter.task_counter as number;
   const key = `${project.key_prefix}-${String(seq).padStart(3, "0")}`;
   const pos = await nextPosition(c, "tasks", "milestone_id", ms.id);
   const t = await one(
     c,
-    `insert into tasks (workspace_id, project_id, milestone_id, seq, key, title, description, expected_result, classification, assignee_id, priority, due_date, stage, position, details, is_sample, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'todo',$13,$14,$15,$16) returning *`,
-    [actor.workspaceId, project.id, ms.id, seq, key, d.title, d.description ?? "", d.expected_result ?? "", d.classification ?? null, d.assignee_id ?? null, d.priority ?? "normal", d.due_date ?? null, pos, JSON.stringify(d.details ?? {}), !!opts.sample, actor.id],
+    `insert into tasks (workspace_id, project_id, milestone_id, seq, key, title, description, expected_result, classification, assignee_id, assigned_by, priority, due_date, stage, position, details, is_sample, created_by)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'todo',$14,$15,$16,$17) returning *`,
+    [
+      actor.workspaceId,
+      project.id,
+      ms.id,
+      seq,
+      key,
+      d.title,
+      d.description ?? "",
+      d.expected_result ?? "",
+      d.classification ?? null,
+      d.assignee_id ?? null,
+      d.assignee_id ? actor.id : null,
+      d.priority ?? 3,
+      d.due_date ?? null,
+      pos,
+      JSON.stringify(d.details ?? {}),
+      !!opts.sample,
+      actor.id,
+    ],
   );
+  // Keep denormalized sprint_id in sync with parent project
+  await c.query(`update tasks set sprint_id=$2 where id=$1`, [t.id, project.sprint_id]);
+  if (t.assignee_id) {
+    await c.query(`insert into task_assignees (task_id, member_id) values ($1,$2) on conflict do nothing`, [t.id, t.assignee_id]);
+  }
   let cpos = 0;
   if (d.use_expected_as_check && d.expected_result) {
     await c.query(`insert into checks (workspace_id, task_id, condition, position) values ($1,$2,$3,$4)`, [actor.workspaceId, t.id, d.expected_result, cpos++]);
@@ -67,7 +93,7 @@ export async function createTaskTx(c: PoolClient, actor: Actor, d: ReturnType<ty
   }
   let spos = 0;
   for (const s of d.subtasks ?? []) {
-    await assertAssignable(c, actor.workspaceId, s.assignee_id);
+    await assertAssignable(c, actor.workspaceId, s.assignee_id, { projectId: project.id });
     await c.query(`insert into subtasks (workspace_id, task_id, title, assignee_id, position) values ($1,$2,$3,$4,$5)`, [actor.workspaceId, t.id, s.title, s.assignee_id ?? d.assignee_id ?? null, spos++]);
   }
   for (const l of d.links ?? []) {
@@ -94,10 +120,18 @@ export async function updateTaskTx(c: PoolClient, actor: Actor, id: string, d: R
   let t = await lockTask(c, actor, id);
   assertWritable(t);
   checkVersion(t.version, d.expected_version, "task");
-  if (d.assignee_id !== undefined) await assertAssignable(c, actor.workspaceId, d.assignee_id);
+  if (d.assignee_id !== undefined) await assertAssignable(c, actor.workspaceId, d.assignee_id, { projectId: t.project_id });
   const { expected_version: _v, confirm_reopen, ...fields } = d;
   const df = diff(t, fields);
   if (!df.changed) return t;
+  // Planning fields (assignee / priority / dates) are admin-side only.
+  const planningKeys = ["assignee_id", "priority", "due_date", "planned_start_on"] as const;
+  if (planningKeys.some((k) => k in df.newValues)) {
+    const { isProjectAdministrator } = await import("../authz");
+    if (!(await isProjectAdministrator(c, actor, t.project_id))) {
+      throw forbidden("Only a project administrator can change assignee, priority, or due date.", "project_admin_only");
+    }
+  }
   const material = MATERIAL_FIELDS.some((k) => k in df.newValues);
   // Explain-before-saving: reviewed work needs an explicit confirmation of the consequence.
   if (material && REVIEWED_STAGES.includes(t.stage as Stage) && !confirm_reopen) {
@@ -105,6 +139,9 @@ export async function updateTaskTx(c: PoolClient, actor: Actor, id: string, d: R
   }
   const dbVals: Record<string, any> = { ...fields };
   if (fields.details !== undefined) dbVals.details = JSON.stringify(fields.details);
+  if ("assignee_id" in df.newValues) {
+    dbVals.assigned_by = fields.assignee_id ? actor.id : null;
+  }
   const keys = Object.keys(dbVals);
   t = (await one(c, `update tasks set ${keys.map((k, i) => `${k}=$${i + 2}`).join(",")}, version=version+1, updated_at=now() where id=$1 returning *, ${t.project_archived} as project_archived`, [id, ...Object.values(dbVals)])) as TaskRow;
   await logActivity(c, actor, { action: "task.updated", entityType: "task", entityId: id, projectId: t.project_id, milestoneId: t.milestone_id, taskId: id, oldValues: df.oldValues, newValues: df.newValues });
@@ -250,35 +287,82 @@ export async function bulkTasks(actor: Actor, input: unknown) {
 export async function changeStage(actor: Actor, id: string, input: unknown) {
   const d = parse(stageChangeSchema, input);
   return tx(async (c) => {
+    const { assertProjectSprintOpen, isProjectAdministrator, isProjectMember } = await import("../authz");
     const t = await lockTask(c, actor, id);
     assertWritable(t);
     checkVersion(t.version, d.expected_version, "task");
+    await assertProjectSprintOpen(c, t.project_id);
+    if (!(await isProjectMember(c, actor, t.project_id))) throw forbidden("You do not have access to this project.", "project_forbidden");
+
     const from = t.stage as Stage;
     const to = d.to;
     if (from === to) throw invalid(`The task is already ${STAGE_LABELS[to]}.`, undefined, "no_change");
     const rule = TRANSITIONS[from]?.[to];
-    const isReviewer = actor.role === "super_admin" || actor.role === "manager";
-    if (OWNER_ONLY_STAGES.includes(to) && !isReviewer)
-      throw forbidden(`Only a Super Admin or Manager can move work to ${STAGE_LABELS[to]}.`, "owner_only_stage", { to });
     if (!rule) throw invalid(`${STAGE_LABELS[from]} cannot move directly to ${STAGE_LABELS[to]}.`, { from, to }, "invalid_transition");
-    if (rule.ownerOnly && !isReviewer)
-      throw forbidden(`Only a Super Admin or Manager can move work from ${STAGE_LABELS[from]} to ${STAGE_LABELS[to]}.`, "owner_only_stage", { to });
 
-    const project = await one(c, `select id, status, context_revision from projects where id=$1`, [t.project_id]);
+    const isAdmin = await isProjectAdministrator(c, actor, t.project_id);
+    const isAssignee =
+      t.assignee_id === actor.id ||
+      !!(await maybeOne(c, `select 1 from task_assignees where task_id=$1 and member_id=$2`, [id, actor.id]));
+
+    // Self-approval block (even for project administrators)
+    if (to === "successfully_done") {
+      if (isAssignee || t.assignee_id === actor.id)
+        throw forbidden("You cannot approve work you performed or were assigned.", "self_approval");
+      const unfinished = await one(
+        c,
+        `select count(*)::int as n from subtasks where task_id=$1 and deleted_at is null and status <> 'done'`,
+        [id],
+      );
+      if (unfinished.n > 0) throw invalid("Complete or remove unfinished subtasks before marking Successfully Done.");
+    }
+
+    if (rule.adminOnly && !isAdmin)
+      throw forbidden(`Only a project administrator can move work to ${STAGE_LABELS[to]}.`, "project_admin_only", { to });
+    if (!rule.adminOnly && !isAdmin && !isAssignee)
+      throw forbidden("Only the assignee or a project administrator can make this change.", "assignee_only");
+    if (rule.reopen && !d.note?.trim()) throw invalid("A reopening reason is required.");
+
+    // Mutations only in Current sprints for execution transitions
+    const sprint = await one(c, `select s.status from projects p join sprints s on s.id=p.sprint_id where p.id=$1`, [t.project_id]);
+    if (sprint.status !== "current" && ["in_progress", "ready_for_review", "in_review", "needs_changes", "successfully_done"].includes(to)) {
+      if (!(from === "todo" && to === "in_progress" && sprint.status === "planning")) {
+        // Allow planning prep assignment but block review completion outside Current
+        if (["ready_for_review", "in_review", "needs_changes", "successfully_done"].includes(to))
+          throw invalid("Review transitions are only allowed in Current sprints.");
+      }
+    }
+
+    const project = await one(c, `select id, status, context_revision, sprint_id from projects where id=$1`, [t.project_id]);
     let sets = "stage=$2";
     const log: Record<string, any> = {};
     const notifyLater: Array<() => Promise<void>> = [];
+
+    if (to === "in_progress" && !t.work_started_at) {
+      sets += ", work_started_at=coalesce(work_started_at, now())";
+    }
 
     if (to === "ready_for_review") {
       const r = await evaluateReadiness(c, t);
       if (!r.ready) throw new AppError(422, "not_ready_for_review", "This task is not ready for review yet.", { issues: r.issues });
       const snap = await captureSnapshot(c, actor, t, project.context_revision);
-      sets += ", ready_at=now(), ready_by=$3";
+      // Re-submit after Needs Changes: clear prior return marker and start a fresh ready cycle.
+      sets += ", ready_at=now(), ready_by=$3, returned_at=null";
       log.snapshot_seq = snap.seq;
+      if (from === "needs_changes") log.resubmitted_after_changes = true;
+      const owners = await q(c, `select member_id from project_members where project_id=$1 and role='owner'`, [t.project_id]);
       notifyLater.push(async () =>
-        notify(c, { workspaceId: t.workspace_id, actorId: actor.id, recipients: await ownerIds(c, t.workspace_id), kind: "ready_for_review", taskId: id, title: `${t.key} is ready for review: ${t.title}`, dedupe: `ready:${id}:${snap.seq}` }),
+        notify(c, {
+          workspaceId: t.workspace_id,
+          actorId: actor.id,
+          recipients: owners.map((o) => o.member_id),
+          kind: "ready_for_review",
+          taskId: id,
+          title: `${t.key} is ready for review: ${t.title}`,
+          dedupe: `ready:${id}:${snap.seq}`,
+        }),
       );
-    } else if (to === "approved") {
+    } else if (to === "successfully_done") {
       const snap = await maybeOne(c, `select * from review_snapshots where task_id=$1 and valid and decision is null order by seq desc limit 1`, [id]);
       if (!snap || snap.content_revision !== t.content_revision || snap.review_version !== t.review_version)
         throw conflict("The work changed after it was submitted. Review the latest version before approving.", "stale_review");
@@ -286,49 +370,83 @@ export async function changeStage(actor: Actor, id: string, input: unknown) {
         throw conflict("The work changed while you were reviewing it. Reload and review the latest version.", "stale_review");
       const r = await evaluateReadiness(c, t);
       if (!r.ready) throw new AppError(409, "stale_review", "The task no longer meets the review requirements.", { issues: r.issues });
-      sets += ", approved_at=now(), approved_by=$3";
+      sets += ", approved_at=now(), approved_by=$3, reviewer_id=$3";
       await c.query(`update review_snapshots set decision='approved', decided_by=$2, decided_at=now() where id=$1`, [snap.id, actor.id]);
       log.snapshot_seq = snap.seq;
       notifyLater.push(async () =>
-        notify(c, { workspaceId: t.workspace_id, actorId: actor.id, recipients: await taskEngineers(c, t as any), kind: "approved", taskId: id, title: `${t.key} was approved`, dedupe: `approved:${id}:${snap.seq}` }),
+        notify(c, {
+          workspaceId: t.workspace_id,
+          actorId: actor.id,
+          recipients: await taskEngineers(c, t as any),
+          kind: "successfully_done",
+          taskId: id,
+          title: `${t.key} was marked Successfully Done`,
+          dedupe: `done:${id}:${snap.seq}`,
+        }),
       );
     } else if (to === "needs_changes") {
-      if (from === "approved") {
-        await invalidateSnapshot(c, id, "Owner reopened approved work");
-        sets += ", approved_at=null, approved_by=null";
+      if (from === "successfully_done") {
+        await invalidateSnapshot(c, id, "Administrator reopened completed work");
+        sets += ", approved_at=null, approved_by=null, reviewer_id=null";
       } else {
-        await c.query(`update review_snapshots set decision='needs_changes', decided_by=$2, decided_at=now() where id=(select id from review_snapshots where task_id=$1 and valid and decision is null order by seq desc limit 1)`, [id, actor.id]);
+        await c.query(
+          `update review_snapshots set decision='needs_changes', decided_by=$2, decided_at=now()
+            where id=(select id from review_snapshots where task_id=$1 and valid and decision is null order by seq desc limit 1)`,
+          [id, actor.id],
+        );
       }
       sets += ", returned_at=now()";
       const seqRow = await maybeOne(c, `select coalesce(max(seq),0) as s from review_snapshots where task_id=$1`, [id]);
       notifyLater.push(async () =>
-        notify(c, { workspaceId: t.workspace_id, actorId: actor.id, recipients: await taskEngineers(c, t as any), kind: "needs_changes", taskId: id, title: `${t.key} needs changes`, dedupe: `returned:${id}:${seqRow?.s}:${t.version}` }),
+        notify(c, {
+          workspaceId: t.workspace_id,
+          actorId: actor.id,
+          recipients: await taskEngineers(c, t as any),
+          kind: "needs_changes",
+          taskId: id,
+          title: `${t.key} needs changes`,
+          dedupe: `returned:${id}:${seqRow?.s}:${t.version}`,
+        }),
       );
     } else if (to === "in_progress") {
       if (from === "ready_for_review" || from === "in_review") {
         await invalidateSnapshot(c, id, "Returned to In Progress");
-        sets += ", ready_at=null, ready_by=null";
-        const recipients =
-          actor.role === "super_admin" || actor.role === "manager"
-            ? await taskEngineers(c, t as any)
-            : await ownerIds(c, t.workspace_id);
-        notifyLater.push(() =>
-          notify(c, { workspaceId: t.workspace_id, actorId: actor.id, recipients, kind: "review_invalidated", taskId: id, title: `${t.key} was returned to In Progress`, dedupe: `invalidated:${id}:${t.version}` }),
-        );
+        sets += ", ready_at=null, ready_by=null, reviewer_id=null";
+      }
+      if (from === "successfully_done") {
+        await invalidateSnapshot(c, id, d.note || "Reopened");
+        sets += ", approved_at=null, approved_by=null, reviewer_id=null";
       }
       if (project.status === "planned") {
-        await c.query(`update projects set status='active', version=version+1 where id=$1`, [project.id]); // starting work activates the project
+        await c.query(`update projects set status='active', version=version+1 where id=$1`, [project.id]);
         log.project_activated = true;
       }
     } else if (to === "in_review") {
-      /* Owner explicitly starts reviewing; no other side effects. */
+      sets += ", reviewer_id=$3";
     }
 
-    const row = (await one(c, `update tasks set ${sets}, version=version+1, updated_at=now() where id=$1 and $3::uuid is not null returning *`, [id, to, actor.id])) as TaskRow;
+    const row = (await one(
+      c,
+      `update tasks set ${sets}, version=version+1, updated_at=now() where id=$1 and $3::uuid is not null returning *`,
+      [id, to, actor.id],
+    )) as TaskRow;
+    await c.query(
+      `insert into task_status_history (workspace_id, task_id, from_status, to_status, actor_id, note) values ($1,$2,$3,$4,$5,$6)`,
+      [actor.workspaceId, id, from, to, actor.id, d.note ?? null],
+    );
     await recomputeMilestone(c, t.workspace_id, t.milestone_id);
-    await logActivity(c, actor, { action: "task.stage_changed", entityType: "task", entityId: id, projectId: t.project_id, milestoneId: t.milestone_id, taskId: id, oldValues: { stage: from }, newValues: { stage: to, ...log } });
+    await logActivity(c, actor, {
+      action: "task.stage_changed",
+      entityType: "task",
+      entityId: id,
+      projectId: t.project_id,
+      milestoneId: t.milestone_id,
+      taskId: id,
+      oldValues: { stage: from },
+      newValues: { stage: to, ...log },
+    });
     for (const n of notifyLater) await n();
-    if (d.note && (to === "needs_changes" || to === "approved" || to === "in_review")) {
+    if (d.note && (to === "needs_changes" || to === "successfully_done" || to === "in_review" || rule.reopen)) {
       await postCommentTx(c, actor, { ...t, ...row, project_archived: false } as TaskRow, { body: d.note });
     }
     return row;

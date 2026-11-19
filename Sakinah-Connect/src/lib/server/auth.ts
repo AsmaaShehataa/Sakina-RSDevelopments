@@ -127,14 +127,15 @@ export function requireOwner(actor: Actor) {
   if (actor.role !== "super_admin") throw forbidden("Only the Super Admin can do that.", "owner_only");
 }
 
+/** @deprecated Prefer scoped authz. Retained as Super Admin only (no manager bypass). */
 export function requireAdmin(actor: Actor) {
-  if (actor.role !== "super_admin" && actor.role !== "manager")
-    throw forbidden("Only Super Admins and Managers can do that.", "admin_only");
+  if (actor.role !== "super_admin") throw forbidden("Only the Super Admin can do that.", "admin_only");
 }
 
+/** @deprecated Prefer isProjectAdministrator / review rules in changeStage. */
 export function requireReviewer(actor: Actor) {
-  if (actor.role !== "super_admin" && actor.role !== "manager")
-    throw forbidden("Only Super Admins and Managers can make review decisions.", "owner_only_stage");
+  if (actor.role !== "super_admin")
+    throw forbidden("Only an eligible project administrator can make review decisions.", "owner_only_stage");
 }
 
 /** Change own password. Signs out every other session. */

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Lock, X } from "lucide-react";
 import { initials } from "@/lib/shared/format";
-import { OWNER_ONLY_STAGES, STAGES, TRANSITIONS, type Stage } from "@/lib/shared/constants";
+import { STAGES, TRANSITIONS, type Stage } from "@/lib/shared/constants";
 import { useT } from "@/lib/client/i18n";
 
 // ------------------------------------------------------------------ small pieces
@@ -31,16 +31,32 @@ export const STAGE_TONE: Record<Stage, "gray" | "amber" | "green" | "purple" | "
   ready_for_review: "green",
   in_review: "purple",
   needs_changes: "red",
-  approved: "lime",
+  successfully_done: "lime",
 };
 export function StageChip({ stage }: { stage: Stage }) {
   const { t } = useT();
-  return <Chip tone={STAGE_TONE[stage]}>{t(`stage.${stage}`)}</Chip>;
+  return (
+    <span className={`chip ${STAGE_TONE[stage]} stage-chip stage-${stage}`}>
+      {t(`stage.${stage}`)}
+    </span>
+  );
 }
-export function PriorityChip({ priority }: { priority: string }) {
+/** Three-dot priority indicator (5 High / 3 Medium / 1 Low). */
+export function PriorityChip({ priority, compact = false }: { priority: string | number; compact?: boolean }) {
   const { t } = useT();
-  const tone = priority === "urgent" ? "red" : priority === "high" ? "red" : priority === "low" ? "gray" : "green";
-  return <Chip tone={tone}>{t(`priority.${priority}`)}</Chip>;
+  const n = typeof priority === "number" ? priority : priority === "high" || priority === "urgent" ? 5 : priority === "low" ? 1 : Number(priority) || 3;
+  const tone = n === 5 ? "red" : n === 1 ? "green" : "amber";
+  const label = t(`priority.${n}`);
+  return (
+    <Chip tone={tone as any} title={label}>
+      <span aria-label={label} className="priority-dots" style={{ letterSpacing: 1 }}>
+        <span style={{ fontWeight: 800, color: n === 5 ? "#b42318" : n === 1 ? "#027a48" : "#b54708" }} aria-hidden>
+          •••
+        </span>
+        {!compact && <span style={{ marginInlineStart: 6 }}>{label}</span>}
+      </span>
+    </Chip>
+  );
 }
 
 export function Spinner({ size = 14 }: { size?: number }) {
@@ -93,16 +109,138 @@ export function SegmentedProgress({ done, total }: { done: number; total: number
 }
 
 export function ProgressLine({ done, total, thick = false }: { done: number; total: number; thick?: boolean }) {
-  const pct = total ? Math.round((done / total) * 100) : 0;
+  if (!total) return null;
+  const pct = Math.round((done / total) * 100);
   return (
     <div
-      className={`pline${thick ? " thick" : ""}${total === 0 ? " empty" : ""}`}
+      className={`pline${thick ? " thick" : ""}`}
       role="progressbar"
       aria-valuemin={0}
-      aria-valuemax={total}
-      aria-valuenow={done}
+      aria-valuemax={100}
+      aria-valuenow={pct}
+      aria-label={`${pct}%`}
     >
       <span style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+export type StageCounts = Partial<Record<Stage, number>> & { total?: number };
+
+export function normalizeStageCounts(input?: StageCounts | null, fallbackTotal = 0, fallbackDone = 0): Record<Stage, number> {
+  const out = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<Stage, number>;
+  if (input) {
+    for (const s of STAGES) out[s] = Math.max(0, Number(input[s] ?? 0) || 0);
+  }
+  const sum = STAGES.reduce((a, s) => a + out[s], 0);
+  if (sum === 0 && fallbackTotal > 0) {
+    out.successfully_done = Math.max(0, Math.min(fallbackDone, fallbackTotal));
+    out.todo = Math.max(0, fallbackTotal - out.successfully_done);
+  }
+  return out;
+}
+
+export function taskProgressParts(done: number, total: number) {
+  const safeTotal = Math.max(0, total);
+  const finished = Math.max(0, Math.min(done, safeTotal));
+  const left = Math.max(0, safeTotal - finished);
+  const pct = safeTotal ? Math.round((finished / safeTotal) * 100) : 0;
+  return { finished, left, pct, total: safeTotal };
+}
+
+/** Plain-language summary: Finished X · Uncompleted Y · Z% */
+export function taskProgressLabel(
+  t: (k: string, vars?: Record<string, string | number>) => string,
+  done: number,
+  total: number,
+) {
+  if (!total) return t("progress.no_tasks_yet");
+  const { finished, left, pct } = taskProgressParts(done, total);
+  return t("progress.summary", { done: finished, left, pct });
+}
+
+/** Colored pipeline bar mirroring To Do → Successfully Done. */
+export function StageProgressLine({
+  counts,
+  thick = false,
+  total,
+  done,
+}: {
+  counts?: StageCounts | null;
+  thick?: boolean;
+  total?: number;
+  done?: number;
+}) {
+  const { t } = useT();
+  const by = normalizeStageCounts(counts, total ?? 0, done ?? 0);
+  const sum = STAGES.reduce((a, s) => a + by[s], 0);
+  if (!sum) return null;
+  const title = STAGES.filter((s) => by[s] > 0)
+    .map((s) => `${t(`stage.${s}`)} ${by[s]}`)
+    .join(" · ");
+  const finished = by.successfully_done;
+  const pct = Math.round((finished / sum) * 100);
+  return (
+    <div
+      className={`stage-pline${thick ? " thick" : ""}`}
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={pct}
+      aria-label={title}
+      title={title}
+    >
+      {STAGES.map((s) =>
+        by[s] > 0 ? (
+          <span key={s} className={`stage-pline-seg stage-${s}`} style={{ flex: `${by[s]} 1 0` }} />
+        ) : null,
+      )}
+    </div>
+  );
+}
+
+/** Finished / Uncompleted / % plus stage-colored progress bar. */
+export function TaskProgress({
+  done,
+  total,
+  counts,
+  thick = false,
+  compact = false,
+}: {
+  done?: number;
+  total?: number;
+  counts?: StageCounts | null;
+  thick?: boolean;
+  compact?: boolean;
+}) {
+  const { t } = useT();
+  const by = normalizeStageCounts(counts, total ?? 0, done ?? 0);
+  const sum = STAGES.reduce((a, s) => a + by[s], 0) || total || 0;
+  if (!sum) {
+    return <div className={`task-progress${compact ? " is-compact" : ""}`}>{t("progress.no_tasks_yet")}</div>;
+  }
+  const finished = done ?? by.successfully_done;
+  const { left, pct } = taskProgressParts(finished, sum);
+  return (
+    <div className={`task-progress${compact ? " is-compact" : ""}`}>
+      <div className="task-progress-stats" title={t("progress.summary", { done: finished, left, pct })}>
+        <span className="task-progress-stat is-done">
+          <span className="task-progress-k">{t("progress.finished")}</span>
+          <span className="task-progress-v">{finished}</span>
+        </span>
+        <span className="task-progress-sep" aria-hidden>
+          ·
+        </span>
+        <span className="task-progress-stat is-left">
+          <span className="task-progress-k">{t("progress.uncompleted")}</span>
+          <span className="task-progress-v">{left}</span>
+        </span>
+        <span className="task-progress-sep" aria-hidden>
+          ·
+        </span>
+        <span className="task-progress-pct">{t("progress.pct", { pct })}</span>
+      </div>
+      <StageProgressLine counts={by} thick={thick} />
     </div>
   );
 }
@@ -281,19 +419,19 @@ export function StageMenu({
   label?: string;
 }) {
   const { t } = useT();
-  const canReview = role === "super_admin" || role === "manager" || role === "owner";
+  const canAdmin = role === "super_admin" || role === "owner" || role === "manager";
   const items: MenuItem[] = STAGES.map((s) => {
     const rule = TRANSITIONS[stage]?.[s];
-    const ownerOnly = OWNER_ONLY_STAGES.includes(s);
+    const adminOnly = !!rule?.adminOnly;
     let disabled = false;
     let hint: string | undefined;
     if (s === stage) disabled = false;
-    else if (ownerOnly && !canReview) {
-      disabled = true;
-      hint = t("stage.owner_only");
-    } else if (!rule) {
+    else if (!rule) {
       disabled = true;
       hint = t("stage.not_next", { from: t(`stage.${stage}`) });
+    } else if (adminOnly && !canAdmin) {
+      disabled = true;
+      hint = t("stage.owner_only");
     }
     return {
       key: s,
@@ -301,14 +439,15 @@ export function StageMenu({
       checked: s === stage,
       disabled: disabled || s === stage,
       hint,
-      lock: ownerOnly && !canReview,
+      lock: adminOnly && !canAdmin,
+      icon: <span className={`stage-dot stage-${s}`} aria-hidden />,
       onSelect: () => onSelect(s),
     };
   });
   return (
     <Menu
       label={label ?? t("stage.change")}
-      align="start"
+      align="end"
       className="stage-menu"
       items={items}
       trigger={

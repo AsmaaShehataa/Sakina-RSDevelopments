@@ -163,7 +163,8 @@ export async function listAttachments(db: Db, actor: Actor, idOrKey: string) {
   const taskId = await resolveTaskId(db, actor, idOrKey);
   const rows = await q(
     db,
-    `select a.id, a.name, a.mime, a.size, a.checksum, a.version, a.is_evidence, a.comment_id, a.created_at, u.display_name as uploader_name
+    `select a.id, a.name, a.mime, a.size, a.checksum, a.version, a.is_evidence, a.comment_id, a.created_at,
+            a.kind, a.drive_url, u.display_name as uploader_name
        from attachments a left join members u on u.id=a.uploader_id
       where a.task_id=$1 and a.workspace_id=$2 and a.deleted_at is null and a.comment_id is null order by a.created_at`,
     [taskId, actor.workspaceId],

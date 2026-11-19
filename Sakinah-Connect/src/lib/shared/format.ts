@@ -12,7 +12,13 @@ export function fmtTime(iso: string | null | undefined, lang: "en" | "ar" = "en"
   if (isNaN(dt.getTime())) return "";
   const locale = lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
   const date = new Intl.DateTimeFormat("en-GB", { timeZone: tz, day: "2-digit", month: "2-digit", year: "numeric" }).format(dt);
-  const time = new Intl.DateTimeFormat(locale, { timeZone: tz, hour: "numeric", minute: "2-digit", hour12 }).format(dt);
+  const time = new Intl.DateTimeFormat(locale, {
+    timeZone: tz,
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12,
+  }).format(dt);
   return `${date} ${time.replace(/\u202f/g, " ")}`;
 }
 

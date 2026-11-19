@@ -9,13 +9,15 @@ export default function TaskDeepLinkPage({ params }: { params: Promise<{ key: st
   const router = useRouter();
   const sp = useSearchParams();
   const comment = sp.get("comment");
+  const tab = sp.get("tab");
 
   useEffect(() => {
     const q = new URLSearchParams();
     q.set("task", key);
     if (comment) q.set("comment", comment);
+    if (tab) q.set("tab", tab);
     router.replace(`/today?${q.toString()}`);
-  }, [key, comment, router]);
+  }, [key, comment, tab, router]);
 
   return (
     <div className="center-fill">

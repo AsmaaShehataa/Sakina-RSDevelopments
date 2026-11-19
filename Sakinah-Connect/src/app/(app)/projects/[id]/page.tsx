@@ -1,33 +1,169 @@
 "use client";
-import { use, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
-import { useApi } from "@/lib/client/api";
+import { use, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Columns3, LayoutGrid, List, Plus, Rows3 } from "lucide-react";
+import { ApiError, get, post, del, newKey, useApi } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
 import { fmtDate } from "@/lib/shared/format";
 import { useCrumbs } from "@/components/shell";
-import { NewMilestoneModal, NewTaskModal } from "@/components/forms";
-import { TaskViews } from "@/components/task-views";
-import { Chip, Empty, ErrorState, ProgressLine, Spinner, Tabs } from "@/components/ui";
+import { useConfirm, useToast } from "@/components/providers";
+import { EditMilestoneModal, EditProjectModal, NewMilestoneModal, NewTaskModal } from "@/components/forms";
+import { MilestoneWorkBoard, TaskViews } from "@/components/task-views";
+import { Chip, ErrorState, Modal, Spinner, TaskProgress } from "@/components/ui";
+
+type ProjectWorkView = "milestones" | "kanban" | "board" | "list";
+
+type Milestone = {
+  id: string;
+  title: string;
+  outcome: string;
+  target_date?: string | null;
+  completed_at?: string | null;
+  archived_at?: string | null;
+  version: number;
+  task_total: number;
+  task_approved: number;
+  stage_counts?: Record<string, number> | null;
+};
+
+type DeptMember = { id: string; display_name: string; role?: string | null };
 
 export default function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { t } = useT();
-  const { data, error, loading, refresh } = useApi<{ project: any; milestones: any[]; decisions: any[] }>(`/projects/${id}`);
-  const [tab, setTab] = useState<"work" | "milestones" | "context">("work");
-  const [milestoneFilter, setMilestoneFilter] = useState<string>("");
+  const router = useRouter();
+  const { toast, error: showError } = useToast();
+  const confirm = useConfirm();
+  const { data, error, loading, refresh } = useApi<{ project: any; milestones: Milestone[]; decisions: any[] }>(`/projects/${id}`);
   const [newTask, setNewTask] = useState(false);
   const [newMs, setNewMs] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editMs, setEditMs] = useState<Milestone | null>(null);
+  const [readMs, setReadMs] = useState<Milestone | null>(null);
+  const [taskMsId, setTaskMsId] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [assignees, setAssignees] = useState<DeptMember[]>([]);
+  const [workView, setWorkView] = useState<ProjectWorkView>("milestones");
 
   useCrumbs([
-    { label: t("projects.title"), href: "/projects" },
-    { label: data?.project?.name ?? t("common.loading") },
+    { label: t("sprints.title"), href: "/sprints" },
+    ...(data?.project?.sprint_id
+      ? [{ label: data.project.sprint_name || t("sprints.title"), href: `/sprints/${data.project.sprint_id}` }]
+      : [{ label: t("projects.title"), href: "/projects" }]),
+    { label: data?.project?.name || data?.project?.key_prefix || t("projects.title") },
   ]);
 
-  const taskQuery = useMemo(() => {
-    const p = new URLSearchParams({ project_id: id, limit: "200", sort: milestoneFilter ? "manual" : "updated" });
-    if (milestoneFilter) p.set("milestone_id", milestoneFilter);
-    return p.toString();
-  }, [id, milestoneFilter]);
+  useEffect(() => {
+    const deptId = data?.project?.department_id;
+    if (!deptId) {
+      setAssignees([]);
+      return;
+    }
+    let cancelled = false;
+    get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(deptId)}`)
+      .then((r) => {
+        if (!cancelled) setAssignees(r.items);
+      })
+      .catch(() => {
+        if (!cancelled) setAssignees([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data?.project?.department_id]);
+
+  const remove = async () => {
+    if (!data?.project) return;
+    const p = data.project;
+    const ok = await confirm({
+      title: t("projects.delete"),
+      message: t("projects.delete_confirm", { name: p.name }),
+      confirmLabel: t("projects.delete"),
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await del(`/projects/${p.id}?confirm=true`);
+      toast(t("projects.deleted"), "success");
+      router.push("/projects");
+    } catch (err) {
+      const ae = err as ApiError;
+      if (ae.code === "confirmation_required") {
+        const again = await confirm({
+          title: t("projects.delete"),
+          message: ae.message,
+          confirmLabel: t("projects.delete"),
+          danger: true,
+        });
+        if (again) {
+          try {
+            await del(`/projects/${p.id}?confirm=true`);
+            toast(t("projects.deleted"), "success");
+            router.push("/projects");
+          } catch (e2) {
+            showError(e2);
+          }
+        }
+      } else {
+        showError(err);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeMilestone = async (m: Milestone) => {
+    const ok = await confirm({
+      title: t("milestones.delete"),
+      message: t("milestones.delete_confirm", { name: m.title }),
+      confirmLabel: t("milestones.delete"),
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await del(`/milestones/${m.id}?confirm=true`);
+      toast(t("milestones.deleted"), "success");
+      refresh();
+    } catch (err) {
+      const ae = err as ApiError;
+      if (ae.code === "confirmation_required") {
+        const again = await confirm({
+          title: t("milestones.delete"),
+          message: ae.message,
+          confirmLabel: t("milestones.delete"),
+          danger: true,
+        });
+        if (again) {
+          try {
+            await del(`/milestones/${m.id}?confirm=true`);
+            toast(t("milestones.deleted"), "success");
+            refresh();
+          } catch (e2) {
+            showError(e2);
+          }
+        }
+      } else {
+        showError(err);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const archiveMilestone = async (m: Milestone, archive: boolean) => {
+    setBusy(true);
+    try {
+      await post(`/milestones/${m.id}/${archive ? "archive" : "unarchive"}`, {}, newKey());
+      toast(archive ? t("milestones.archived") : t("milestones.unarchived"), "success");
+      refresh();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (loading && !data) {
     return (
@@ -40,120 +176,177 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   if (!data) return null;
   const p = data.project;
   const status = p.completed_at ? "completed" : p.archived_at ? "archived" : p.status;
+  const openSprint = p.sprint_status !== "closed";
+  const openMilestones = data.milestones.filter((m) => !m.archived_at);
+  const defaultMsId = openMilestones[0]?.id;
 
   return (
-    <div className="page stack" style={{ gap: 16 }}>
-      <div className="page-head row gap8" style={{ alignItems: "flex-start" }}>
-        <div className="grow">
-          <div className="row gap8" style={{ marginBottom: 6 }}>
-            <Chip tone={p.type === "automation" ? "purple" : "blue"}>{t(`projects.type.${p.type}`)}</Chip>
+    <div className="page project-page">
+      <div className="page-head project-head">
+        <div className="project-head-main">
+          <div className="row gap8">
             <Chip tone={status === "active" ? "green" : status === "paused" ? "amber" : "gray"}>{t(`projects.status.${status}`)}</Chip>
             <span className="mono muted">{p.key_prefix}</span>
           </div>
           <h1>{p.name}</h1>
-          <p className="muted small" style={{ margin: "6px 0 0" }}>
-            {p.purpose}
-          </p>
-          <div style={{ marginTop: 10, maxWidth: 360 }}>
-            <ProgressLine done={p.task_approved} total={p.task_total} thick />
-            <div className="muted tiny" style={{ marginTop: 4 }}>
-              {t("progress.tasks_approved", { done: p.task_approved, total: p.task_total })}
+          {p.purpose ? <p className="muted small project-purpose">{p.purpose}</p> : null}
+          {p.task_total > 0 && (
+            <div className="project-progress">
+              <TaskProgress done={p.task_approved} total={p.task_total} counts={p.stage_counts} thick />
             </div>
-          </div>
-        </div>
-        <button className="btn" type="button" onClick={() => setNewMs(true)}>
-          <Plus size={14} /> {t("milestones.new")}
-        </button>
-        <button className="btn primary" type="button" onClick={() => setNewTask(true)} disabled={!data.milestones.length}>
-          <Plus size={14} /> {t("task.new")}
-        </button>
-      </div>
-
-      <Tabs
-        label={t("projects.tabs")}
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { id: "work", label: t("projects.tab.work") },
-          { id: "milestones", label: t("projects.tab.milestones") },
-          { id: "context", label: t("projects.tab.context") },
-        ]}
-      />
-
-      {tab === "work" && (
-        <>
-          <div className="row gap8">
-            <button type="button" className={`chip-btn${!milestoneFilter ? " active" : ""}`} onClick={() => setMilestoneFilter("")}>
-              {t("common.all")}
-            </button>
-            {data.milestones.map((m) => (
-              <button key={m.id} type="button" className={`chip-btn${milestoneFilter === m.id ? " active" : ""}`} onClick={() => setMilestoneFilter(m.id)}>
-                {m.title}
-              </button>
-            ))}
-          </div>
-          {!data.milestones.length ? (
-            <Empty title={t("milestones.empty")} hint={t("milestones.empty_hint")} action={<button className="btn primary" onClick={() => setNewMs(true)}>{t("milestones.new")}</button>} />
-          ) : (
-            <TaskViews query={taskQuery} />
           )}
-        </>
-      )}
-
-      {tab === "milestones" && (
-        <div className="stack" style={{ gap: 10 }}>
-          {!data.milestones.length && <Empty title={t("milestones.empty")} />}
-          {data.milestones.map((m) => (
-            <div key={m.id} className="card">
-              <div className="row gap8">
-                <strong className="grow">{m.title}</strong>
-                {m.completed_at && <Chip tone="lime">{t("projects.status.completed")}</Chip>}
-                {m.target_date && <span className="muted small">{fmtDate(m.target_date)}</span>}
-              </div>
-              <p className="muted small" style={{ margin: "6px 0 10px" }}>
-                {m.outcome}
-              </p>
-              <ProgressLine done={m.task_approved} total={m.task_total} />
-              <div className="muted tiny" style={{ marginTop: 6 }}>
-                {t("progress.tasks_approved", { done: m.task_approved, total: m.task_total })}
-              </div>
-            </div>
-          ))}
         </div>
-      )}
-
-      {tab === "context" && (
-        <div className="card">
-          <strong className="small">{t("projects.context")}</strong>
-          <pre className="context-pre">{p.context?.trim() || t("projects.no_context")}</pre>
-          {!!data.decisions.length && (
+        <div className="project-head-actions">
+          {openSprint && (
             <>
-              <strong className="small" style={{ display: "block", marginTop: 16 }}>
-                {t("projects.decisions")}
-              </strong>
-              {data.decisions.map((d) => (
-                <div key={d.id} className="task-row" style={{ alignItems: "flex-start" }}>
-                  <div className="grow">
-                    <div className="small">{d.body}</div>
-                    <div className="muted tiny">
-                      {d.author_name} · {fmtDate(d.created_at?.slice?.(0, 10) ?? d.created_at)}
-                    </div>
-                  </div>
-                </div>
-              ))}
+              <button className="btn" type="button" disabled={busy} onClick={() => setEditOpen(true)}>
+                {t("projects.edit")}
+              </button>
+              <button className="btn" type="button" disabled={busy} onClick={remove}>
+                {t("projects.delete")}
+              </button>
             </>
           )}
+          <button className="btn" type="button" onClick={() => setNewMs(true)}>
+            <Plus size={14} /> {t("milestones.new")}
+          </button>
+          <button
+            className="btn primary"
+            type="button"
+            onClick={() => {
+              setTaskMsId(defaultMsId);
+              setNewTask(true);
+            }}
+            disabled={!defaultMsId}
+          >
+            <Plus size={14} /> {t("task.new")}
+          </button>
         </div>
-      )}
+      </div>
 
+      <section className="project-section">
+        <div className="view-toolbar project-work-toolbar">
+          <div className="view-sel" role="group" aria-label={t("view.label")}>
+            {(
+              [
+                { id: "milestones" as const, icon: Rows3, label: t("view.milestones") },
+                { id: "kanban" as const, icon: Columns3, label: t("view.kanban") },
+                { id: "board" as const, icon: LayoutGrid, label: t("view.board") },
+                { id: "list" as const, icon: List, label: t("view.list") },
+              ] as const
+            ).map((v) => {
+              const Icon = v.icon;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`view-btn${workView === v.id ? " active" : ""}`}
+                  aria-pressed={workView === v.id}
+                  onClick={() => setWorkView(v.id)}
+                  title={v.label}
+                >
+                  <Icon size={14} />
+                  <span className="only-desktop">{v.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {workView === "milestones" ? (
+          <MilestoneWorkBoard
+            projectId={id}
+            milestones={data.milestones}
+            assignees={assignees}
+            busy={busy}
+            onRefresh={refresh}
+            onNewMilestone={() => setNewMs(true)}
+            onNewTask={(milestoneId) => {
+              setTaskMsId(milestoneId || defaultMsId);
+              setNewTask(true);
+            }}
+            onReadMilestone={(m) => setReadMs(m as Milestone)}
+            onEditMilestone={(m) => setEditMs(m as Milestone)}
+            onArchiveMilestone={(m, archive) => archiveMilestone(m as Milestone, archive)}
+            onDeleteMilestone={(m) => removeMilestone(m as Milestone)}
+          />
+        ) : (
+          <TaskViews
+            key={workView}
+            query={`project_id=${encodeURIComponent(id)}&limit=200`}
+            defaultView={workView}
+            views={[workView]}
+            showSelector={false}
+            assignees={assignees}
+            onRefresh={refresh}
+            emptyAction={
+              defaultMsId ? (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    setTaskMsId(defaultMsId);
+                    setNewTask(true);
+                  }}
+                >
+                  <Plus size={14} /> {t("task.new")}
+                </button>
+              ) : undefined
+            }
+          />
+        )}
+      </section>
+
+      <EditProjectModal open={editOpen} project={p} onClose={() => setEditOpen(false)} onSaved={() => refresh()} />
+      <EditMilestoneModal open={!!editMs} milestone={editMs} onClose={() => setEditMs(null)} onSaved={() => refresh()} />
       <NewTaskModal
         open={newTask}
         onClose={() => setNewTask(false)}
         projectId={id}
-        milestoneId={milestoneFilter || data.milestones[0]?.id}
+        milestoneId={taskMsId || defaultMsId}
         onCreated={() => refresh()}
       />
       <NewMilestoneModal open={newMs} onClose={() => setNewMs(false)} projectId={id} onCreated={() => refresh()} />
+
+      <Modal open={!!readMs} onClose={() => setReadMs(null)} title={t("milestones.read")} subtitle={readMs?.title}>
+        {readMs && (
+          <div className="stack" style={{ gap: 12 }}>
+            <div>
+              <div className="muted tiny">{t("milestones.outcome")}</div>
+              <p className="small" style={{ margin: "4px 0 0", whiteSpace: "pre-wrap" }}>
+                {readMs.outcome || "—"}
+              </p>
+            </div>
+            <div className="row gap8">
+              <span className="muted tiny grow">{t("milestones.target")}</span>
+              <span className="small">{readMs.target_date ? fmtDate(readMs.target_date) : "—"}</span>
+            </div>
+            <div>
+              <div className="muted tiny" style={{ marginBottom: 6 }}>{t("progress.label")}</div>
+              <TaskProgress done={readMs.task_approved} total={readMs.task_total} counts={readMs.stage_counts} />
+            </div>
+            {readMs.archived_at && <Chip tone="gray">{t("milestones.archived_label")}</Chip>}
+            {readMs.completed_at && <Chip tone="lime">{t("projects.status.completed")}</Chip>}
+            <div className="row end gap8">
+              {!readMs.archived_at && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setEditMs(readMs);
+                    setReadMs(null);
+                  }}
+                >
+                  {t("milestones.edit")}
+                </button>
+              )}
+              <button type="button" className="btn primary" onClick={() => setReadMs(null)}>
+                {t("common.close")}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

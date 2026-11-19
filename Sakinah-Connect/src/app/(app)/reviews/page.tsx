@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useT } from "@/lib/client/i18n";
 import { useCrumbs } from "@/components/shell";
 import { TaskViews } from "@/components/task-views";
@@ -9,8 +10,10 @@ type Tab = "ready" | "in_review" | "history";
 
 export default function ReviewsPage() {
   const { t } = useT();
+  const sp = useSearchParams();
+  const initial = (sp.get("tab") as Tab | null) ?? "ready";
   useCrumbs([{ label: t("reviews.title") }]);
-  const [tab, setTab] = useState<Tab>("ready");
+  const [tab, setTab] = useState<Tab>(initial === "in_review" || initial === "history" ? initial : "ready");
 
   const query =
     tab === "ready"
@@ -34,7 +37,14 @@ export default function ReviewsPage() {
           { id: "history", label: t("reviews.history") },
         ]}
       />
-      <TaskViews key={tab} query={query} defaultView="list" listGroupBy="none" />
+      <TaskViews
+        key={tab}
+        query={query}
+        defaultView="list"
+        listGroupBy="none"
+        emptyTitle={t(`reviews.empty_${tab}_title`)}
+        emptyHint={t(`reviews.empty_${tab}`)}
+      />
     </div>
   );
 }

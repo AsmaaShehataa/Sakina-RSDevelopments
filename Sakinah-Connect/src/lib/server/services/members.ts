@@ -16,8 +16,7 @@ export async function createMember(actor: Actor, input: unknown) {
   const data = parse(memberCreateSchema, input);
   if (!canManageMembers(actor.role)) throw forbidden("Only Super Admins and Managers can add members.", "admin_only");
   const role: Role = (data.role as Role | undefined) ?? "employee";
-  if (role === "manager" && !canAssignRoles(actor.role))
-    throw forbidden("Only the Super Admin can add Managers.", "admin_only");
+  if ((role as string) === "manager") throw invalid("Manager is no longer a workspace role. Use Department Admin membership instead.");
   return tx(async (c) => {
     if (data.email) {
       const dupe = await maybeOne(c, `select 1 from members where workspace_id=$1 and email=$2`, [actor.workspaceId, data.email]);
@@ -28,6 +27,7 @@ export async function createMember(actor: Actor, input: unknown) {
       `insert into members (workspace_id, email, display_name, role, state) values ($1,$2,$3,$4,'pending') returning *`,
       [actor.workspaceId, data.email ?? null, data.display_name, role],
     );
+    // Do not auto-assign a department — membership is exclusive and chosen explicitly.
     await logActivity(c, actor, {
       action: "member.created",
       entityType: "member",
@@ -51,8 +51,6 @@ export async function updateMember(actor: Actor, memberId: string, input: unknow
       throw forbidden("Only Super Admins and Managers can update other members.", "admin_only");
     }
 
-    if (actor.role === "manager" && m.role === "manager" && m.id !== actor.id && data.state !== undefined)
-      throw forbidden("Managers cannot change other Managers' access.", "admin_only");
     if (actor.role !== "super_admin" && m.id === actor.id && data.state !== undefined)
       throw forbidden("You cannot change your own access.");
 

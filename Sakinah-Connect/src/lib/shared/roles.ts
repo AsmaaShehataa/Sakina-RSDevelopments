@@ -1,53 +1,54 @@
 import type { Role } from "./constants";
 
-/** Admin console (workspace oversight). */
-export function isAdminRole(role: Role): boolean {
-  return role === "super_admin" || role === "manager";
-}
-
-/** User / employee console. */
-export function isEmployeeRole(role: Role): boolean {
-  return role === "employee";
-}
-
-/** Final review stages: In Review / Needs Changes / Approved. */
-export function canReviewStages(role: Role): boolean {
-  return role === "super_admin" || role === "manager";
-}
-
-/** Workspace settings, sample data, Super Admin recovery. */
-export function canManageWorkspace(role: Role): boolean {
-  return role === "super_admin" || role === "manager";
-}
-
-export function canLoadSampleData(role: Role): boolean {
+/** Company-wide Super Admin only. Manager no longer grants global power. */
+export function isSuperAdmin(role: Role | string): boolean {
   return role === "super_admin";
 }
 
-/** Create / deactivate members and prepare access links. */
-export function canManageMembers(role: Role): boolean {
-  return role === "super_admin" || role === "manager";
-}
-
-/** Assign Manager or Employee (never Super Admin). */
-export function canAssignRoles(role: Role): boolean {
+/** @deprecated Do not use for domain authorization — scoped membership only. */
+export function isAdminRole(role: Role | string): boolean {
   return role === "super_admin";
 }
 
-export function isProtectedAdmin(role: Role, isProtected?: boolean): boolean {
+export function isEmployeeRole(role: Role | string): boolean {
+  return role === "employee" || role === "manager";
+}
+
+/** @deprecated Review eligibility is project-scoped via authz. */
+export function canReviewStages(role: Role | string): boolean {
+  return role === "super_admin";
+}
+
+export function canManageWorkspace(role: Role | string): boolean {
+  return role === "super_admin";
+}
+
+export function canLoadSampleData(role: Role | string): boolean {
+  return role === "super_admin";
+}
+
+export function canManageMembers(role: Role | string): boolean {
+  return role === "super_admin";
+}
+
+export function canAssignRoles(role: Role | string): boolean {
+  return role === "super_admin";
+}
+
+export function isProtectedAdmin(role: Role | string, isProtected?: boolean): boolean {
   return role === "super_admin" || !!isProtected;
 }
 
-/** Roles a Super Admin may assign to others. */
-export const ASSIGNABLE_ROLES = ["manager", "employee"] as const;
+/** Roles a Super Admin may assign to others (workspace account role only). */
+export const ASSIGNABLE_ROLES = ["employee"] as const;
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 
-export function homePathForRole(role: Role): string {
-  return isAdminRole(role) ? "/admin" : "/today";
+export function homePathForRole(role: Role | string): string {
+  return isSuperAdmin(role) ? "/admin" : "/today";
 }
 
-export const ROLE_RANK: Record<Role, number> = {
+export const ROLE_RANK: Record<string, number> = {
   super_admin: 3,
-  manager: 2,
+  manager: 1,
   employee: 1,
 };

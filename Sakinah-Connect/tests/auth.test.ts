@@ -55,10 +55,12 @@ describe("2. Super Admin authority cannot be acquired", () => {
     await expect(pool().query(`update members set role='super_admin' where id=$1`, [fx.engineer.id])).rejects.toThrow();
   });
 
-  it("lets Super Admin create a Manager", async () => {
+  it("rejects legacy manager workspace role", async () => {
     const fx = await fixture();
-    const m = await createMember(fx.owner, { display_name: "Ops Manager", role: "manager", email: `mgr-${Date.now()}@test.local` });
-    expect(m.role).toBe("manager");
+    const bad = await rejects(createMember(fx.owner, { display_name: "Ops Manager", role: "manager", email: `mgr-${Date.now()}@test.local` } as any));
+    expect(bad.status).toBe(422);
+    const m = await createMember(fx.owner, { display_name: "Ops Manager", role: "employee", email: `emp-${Date.now()}@test.local` });
+    expect(m.role).toBe("employee");
   });
 });
 

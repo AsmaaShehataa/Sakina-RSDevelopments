@@ -13,7 +13,7 @@ describe("Sample workspace data", () => {
 
     const all = await listTasks(pool(), fx.owner, { limit: "200" });
     expect(all.total).toBe(19);
-    expect(all.stage_counts).toMatchObject({ approved: 8, ready_for_review: 3, in_review: 1, in_progress: 5, needs_changes: 2, todo: 0 });
+    expect(all.stage_counts).toMatchObject({ successfully_done: 8, ready_for_review: 3, in_review: 1, in_progress: 5, needs_changes: 2, todo: 0 });
 
     const projects = await listProjects(pool(), fx.owner, {});
     const by = Object.fromEntries(projects.items.map((p: any) => [p.name, p]));

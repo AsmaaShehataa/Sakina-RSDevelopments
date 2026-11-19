@@ -9,10 +9,15 @@ import {
   PRIORITIES,
   PROJECT_STATUSES,
   PROJECT_TYPES,
+  PROJECT_REQUEST_STATUSES,
   ROLES,
+  SPRINT_STATUSES,
   STAGES,
   SUBTASK_STATUSES,
+  EVENT_TYPES,
 } from "./constants";
+
+export const prioritySchema = z.union([z.literal(1), z.literal(3), z.literal(5)]);
 
 // Remove control characters (keep \n and \t), normalise newlines, trim.
 function clean(s: string): string {
@@ -105,7 +110,7 @@ export const memberCreateSchema = z
   .object({
     display_name: requiredText(LIMITS.name, "Name"),
     email: emailSchema.nullable().optional(),
-    role: z.enum(["manager", "employee"]).optional(),
+    role: z.enum(["employee"]).optional(),
   })
   .strict();
 export const memberUpdateSchema = z
@@ -114,7 +119,7 @@ export const memberUpdateSchema = z
     display_name: requiredText(LIMITS.name, "Name").optional(),
     email: emailSchema.nullable().optional(),
     state: z.enum(["active", "inactive", "pending"]).optional(),
-    role: z.enum(["manager", "employee"]).optional(),
+    role: z.enum(["employee"]).optional(),
   })
   .strict();
 
@@ -128,6 +133,7 @@ export const preferencesSchema = z
         review: z.boolean().optional(),
         comments: z.boolean().optional(),
         blockers: z.boolean().optional(),
+        events: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -155,6 +161,8 @@ const linkItem = z
 export const projectCreateSchema = z
   .object({
     name: requiredText(LIMITS.name, "Project name"),
+    sprint_id: uuid,
+    department_id: uuid,
     key_prefix: z
       .string()
       .transform((s) => s.trim().toUpperCase())
@@ -162,11 +170,21 @@ export const projectCreateSchema = z
       .optional(),
     type: z.enum(PROJECT_TYPES),
     purpose: requiredText(LIMITS.purpose, "Purpose"),
+    description: optionalText(LIMITS.description).optional(),
+    objectives: optionalText(LIMITS.purpose).optional(),
     assignee_id: nullableUuid.optional(),
     target_date: nullableDate.optional(),
     status: z.enum(PROJECT_STATUSES).optional(),
     context: optionalText(LIMITS.context, "Context").optional(),
     context_links: z.array(linkItem).max(30).optional(),
+    owner_ids: z.array(uuid).max(20).optional(),
+    /** Per-person role assignments from the chosen department. */
+    assignments: z
+      .array(z.object({ member_id: uuid, role: z.enum(["owner", "member"]) }).strict())
+      .min(1)
+      .max(200)
+      .optional(),
+    approve_direct: z.boolean().optional(),
   })
   .strict();
 
@@ -179,6 +197,12 @@ export const projectUpdateSchema = z
     assignee_id: nullableUuid.optional(),
     target_date: nullableDate.optional(),
     status: z.enum(PROJECT_STATUSES).optional(),
+    department_id: uuid.optional(),
+    assignments: z
+      .array(z.object({ member_id: uuid, role: z.enum(["owner", "member"]) }).strict())
+      .min(1)
+      .max(200)
+      .optional(),
     context: optionalText(LIMITS.context, "Context").optional(),
     context_links: z.array(linkItem).max(30).optional(),
     current_milestone_id: nullableUuid.optional(),
@@ -230,8 +254,9 @@ export const taskCreateSchema = z
     expected_result: optionalText(LIMITS.condition, "Expected result").optional(),
     classification: z.enum(CLASSIFICATIONS).nullable().optional(),
     assignee_id: nullableUuid.optional(),
-    priority: z.enum(PRIORITIES).optional(),
+    priority: prioritySchema.optional(),
     due_date: nullableDate.optional(),
+    planned_start_on: nullableDate.optional(),
     use_expected_as_check: z.boolean().optional(),
     conditions: z.array(requiredText(LIMITS.condition, "Acceptance condition")).max(30).optional(),
     subtasks: z
@@ -252,8 +277,9 @@ export const taskUpdateSchema = z
     expected_result: optionalText(LIMITS.condition, "Expected result").optional(),
     classification: z.enum(CLASSIFICATIONS).nullable().optional(),
     assignee_id: nullableUuid.optional(),
-    priority: z.enum(PRIORITIES).optional(),
+    priority: prioritySchema.optional(),
     due_date: nullableDate.optional(),
+    planned_start_on: nullableDate.optional(),
     details: taskDetails.optional(),
     tested_build: z.string().transform(clean).pipe(z.string().max(200)).nullable().optional(),
     environment: z.enum(ENVIRONMENTS).nullable().optional(),
@@ -322,6 +348,15 @@ export const checkResultSchema = z
 
 export const linkCreateSchema = linkItem.extend({ confirm_reopen: z.boolean().optional() }).strict();
 
+/** Probe a verification URL already attached to the task (reachability only). */
+export const probeLinkSchema = z
+  .object({
+    link_id: uuid.optional(),
+    url: httpUrl.optional(),
+  })
+  .strict()
+  .refine((d) => !!(d.link_id || d.url), { message: "Provide a link_id or url" });
+
 export const blockerCreateSchema = z
   .object({
     reason: requiredText(LIMITS.reason, "Reason"),
@@ -345,12 +380,201 @@ export const commentUpdateSchema = z.object({ body: requiredText(LIMITS.comment,
 
 export const decisionCreateSchema = z.object({ body: requiredText(LIMITS.shortField, "Decision") }).strict();
 
+export const sprintCreateSchema = z
+  .object({
+    name: requiredText(LIMITS.name, "Sprint name"),
+    /** @deprecated Prefer included_department_ids; kept for older clients/tests. */
+    managing_department_id: uuid.optional(),
+    included_department_ids: z.array(uuid).min(1).max(50).optional(),
+    /** Members to add to the sprint. Defaults to everyone in the included departments. */
+    member_ids: z.array(uuid).max(500).optional(),
+    /** Sprint Admins chosen from the sprint member pool. */
+    admin_ids: z.array(uuid).min(1).max(50).optional(),
+    description: optionalText(LIMITS.description, "Description").optional(),
+    starts_on: dateOnly,
+    ends_on: dateOnly,
+    planning_notes: optionalText(LIMITS.description, "Planning notes").optional(),
+    /** @deprecated Alias of included_department_ids. */
+    participating_department_ids: z.array(uuid).max(50).optional(),
+    status: z.enum(["planning", "current", "closed"]).optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.ends_on < v.starts_on) {
+      ctx.addIssue({ code: "custom", message: "Due date cannot be earlier than start date", path: ["ends_on"] });
+    }
+    const included = v.included_department_ids?.length
+      ? v.included_department_ids
+      : v.participating_department_ids?.length
+        ? v.participating_department_ids
+        : v.managing_department_id
+          ? [v.managing_department_id]
+          : [];
+    if (!included.length) {
+      ctx.addIssue({ code: "custom", message: "Select at least one included department", path: ["included_department_ids"] });
+    }
+    if (!v.admin_ids?.length) {
+      ctx.addIssue({ code: "custom", message: "Select at least one Sprint Admin", path: ["admin_ids"] });
+    }
+  });
+export const sprintUpdateSchema = z
+  .object({
+    name: requiredText(LIMITS.name, "Sprint name").optional(),
+    description: optionalText(LIMITS.description, "Description").optional(),
+    starts_on: nullableDate.optional(),
+    ends_on: nullableDate.optional(),
+    planning_notes: optionalText(LIMITS.description, "Planning notes").optional(),
+    status: z.enum(["planning", "current", "closed"]).optional(),
+    included_department_ids: z.array(uuid).min(1).max(50).optional(),
+    member_ids: z.array(uuid).max(500).optional(),
+    admin_ids: z.array(uuid).min(1).max(50).optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.starts_on && v.ends_on && v.ends_on < v.starts_on) {
+      ctx.addIssue({ code: "custom", message: "Due date cannot be earlier than start date", path: ["ends_on"] });
+    }
+    if (v.included_department_ids !== undefined && !v.included_department_ids.length) {
+      ctx.addIssue({ code: "custom", message: "Select at least one included department", path: ["included_department_ids"] });
+    }
+    if (v.admin_ids !== undefined && !v.admin_ids.length) {
+      ctx.addIssue({ code: "custom", message: "Select at least one Sprint Admin", path: ["admin_ids"] });
+    }
+  });
+export const sprintMemberSchema = z.object({ member_ids: z.array(uuid).min(1).max(200) }).strict();
+export const sprintCloseSchema = z
+  .object({
+    reason: requiredText(LIMITS.reason, "Closure reason"),
+    rollovers: z
+      .array(
+        z
+          .object({
+            task_id: uuid,
+            dest_sprint_id: uuid,
+            dest_project_id: uuid,
+            dest_milestone_id: uuid,
+            reason: requiredText(LIMITS.reason, "Rollover reason"),
+            /** null = unassign; omit = keep current if still valid on destination. */
+            assignee_id: nullableUuid.optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    request_resolutions: z
+      .array(
+        z
+          .object({
+            request_id: uuid,
+            action: z.enum(["reject", "transfer"]),
+            note: optionalText(LIMITS.reason).optional(),
+            dest_sprint_id: uuid.optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    event_resolutions: z
+      .array(
+        z
+          .object({
+            event_id: uuid,
+            action: z.enum(["cancel", "transfer"]),
+            dest_project_id: uuid.optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+  })
+  .strict();
+
+export const departmentCreateSchema = z
+  .object({
+    name: requiredText(LIMITS.name, "Department name"),
+    description: optionalText(LIMITS.description).optional(),
+  })
+  .strict();
+export const departmentUpdateSchema = z
+  .object({
+    name: requiredText(LIMITS.name, "Department name").optional(),
+    description: optionalText(LIMITS.description).optional(),
+  })
+  .strict();
+export const departmentMemberSchema = z
+  .object({
+    member_id: uuid,
+    is_primary: z.boolean().optional(),
+    is_admin: z.boolean().optional(),
+  })
+  .strict();
+
+export const projectMemberSchema = z
+  .object({
+    member_id: uuid,
+    role: z.enum(["owner", "member"]).optional(),
+  })
+  .strict();
+
+export const projectRequestCreateSchema = z
+  .object({
+    sprint_id: uuid,
+    proposed_name: requiredText(LIMITS.name, "Project name"),
+    description: optionalText(LIMITS.description).optional(),
+    objective: optionalText(LIMITS.purpose, "Objective").optional(),
+    proposed_member_ids: z.array(uuid).max(100).optional(),
+    proposed_starts_on: nullableDate.optional(),
+    proposed_ends_on: nullableDate.optional(),
+  })
+  .strict();
+export const projectRequestReviewSchema = z
+  .object({
+    action: z.enum(["accept", "reject", "request_changes"]),
+    note: optionalText(LIMITS.reason).optional(),
+    owner_ids: z.array(uuid).min(1).max(20).optional(),
+    revised_name: requiredText(LIMITS.name, "Project name").optional(),
+  })
+  .strict();
+
+export const rolloverSchema = z
+  .object({
+    dest_sprint_id: uuid,
+    dest_project_id: uuid,
+    dest_milestone_id: uuid,
+    reason: requiredText(LIMITS.reason, "Rollover reason"),
+    unassign_member_ids: z.array(uuid).optional(),
+    /** null = unassign; omit = keep current if still valid on destination. */
+    assignee_id: nullableUuid.optional(),
+  })
+  .strict();
+
+export const driveLinkSchema = z
+  .object({
+    name: requiredText(LIMITS.name, "Attachment name"),
+    drive_url: httpUrl,
+  })
+  .strict();
+
+export const projectEventCreateSchema = z
+  .object({
+    project_id: uuid,
+    task_id: nullableUuid.optional(),
+    title: requiredText(LIMITS.title, "Event title"),
+    description: optionalText(LIMITS.description).optional(),
+    event_type: z.enum(EVENT_TYPES),
+    starts_at: z.string().datetime({ offset: true }),
+    ends_at: z.string().datetime({ offset: true }),
+    timezone: z.string().min(1).max(80).optional(),
+    location: optionalText(LIMITS.shortField).optional(),
+    meeting_url: httpUrl.optional().nullable(),
+    participant_ids: z.array(uuid).max(100).optional(),
+    propose: z.boolean().optional(),
+  })
+  .strict();
+
 export const bulkTasksSchema = z
   .object({
     action: z.enum(["assign", "priority", "move", "delete"]),
     items: z.array(z.object({ id: uuid, expected_version: expectedVersion }).strict()).min(1).max(200),
     assignee_id: nullableUuid.optional(),
-    priority: z.enum(PRIORITIES).optional(),
+    priority: prioritySchema.optional(),
     milestone_id: uuid.optional(),
     confirm_reopen: z.boolean().optional(),
   })

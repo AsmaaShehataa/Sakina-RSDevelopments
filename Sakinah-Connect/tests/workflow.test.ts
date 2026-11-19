@@ -38,7 +38,7 @@ describe("3. Hierarchy validation", () => {
       expect(e.status).toBe(422);
     }
     const s = await createSubtask(fx.engineer, t.id, { title: "Child" });
-    expect(s.status).toBe("todo");
+    expect(s.status).toBe("incomplete");
     expect(s.assignee_id).toBe(fx.engineer.id); // defaults to the parent's assignee
     const cols = (await q(pool(), `select column_name from information_schema.columns where table_name='subtasks'`)).map((r) => r.column_name);
     expect(cols).not.toContain("description");
@@ -53,7 +53,7 @@ describe("3. Hierarchy validation", () => {
     expect((await rejects(makeTask(fx, w, { title: "<p></p>" }))).status).toBe(422);
     expect((await rejects(makeTask(fx, w, { priority: "critical" }))).status).toBe(422);
     expect((await rejects(makeTask(fx, w, { links: [{ label: "bad", url: "javascript:alert(1)" }] }))).status).toBe(422);
-    expect((await rejects(makeTask(fx, w, { stage: "approved" }))).status).toBe(422);
+    expect((await rejects(makeTask(fx, w, { stage: "successfully_done" }))).status).toBe(422);
     expect((await rejects(makeTask(fx, w, { approved_by: fx.engineer.id }))).status).toBe(422);
     const padded = await makeTask(fx, w, { title: "   spaced   " });
     expect(padded.title).toBe("spaced");
@@ -72,15 +72,15 @@ describe("4. Stage permissions", () => {
     const fx = await fixture();
     const w = await world(fx);
     const t = await makeReady(fx, w);
-    for (const to of ["in_review", "needs_changes", "approved"] as const) {
+    for (const to of ["in_review", "needs_changes", "successfully_done"] as const) {
       const e = await rejects(changeStage(fx.engineer, t.id, { to, expected_version: (await fresh(t.id)).version }));
-      expect(e.code).toBe("owner_only_stage");
+      expect(["project_admin_only", "self_approval"]).toContain(e.code);
     }
     // generic edit cannot smuggle a stage
-    const g = await rejects(updateTask(fx.engineer, t.id, { expected_version: (await fresh(t.id)).version, stage: "approved" } as any));
+    const g = await rejects(updateTask(fx.engineer, t.id, { expected_version: (await fresh(t.id)).version, stage: "successfully_done" } as any));
     expect(g.status).toBe(422);
     // bulk has no stage action
-    const b = await rejects(bulkTasks(fx.engineer, { action: "stage", to: "approved", items: [{ id: t.id, expected_version: 1 }] }));
+    const b = await rejects(bulkTasks(fx.engineer, { action: "stage", to: "successfully_done", items: [{ id: t.id, expected_version: 1 }] }));
     expect(b.status).toBe(422);
     expect((await fresh(t.id)).stage).toBe("ready_for_review");
   });
@@ -89,8 +89,8 @@ describe("4. Stage permissions", () => {
     const fx = await fixture();
     const w = await world(fx);
     const t = await makeReady(fx, w);
-    const done = await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version, expected_review_version: t.review_version });
-    expect(done.stage).toBe("approved");
+    const done = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version, expected_review_version: t.review_version });
+    expect(done.stage).toBe("successfully_done");
     expect(done.approved_by).toBe(fx.owner.id);
     const snap = await one(pool(), `select * from review_snapshots where task_id=$1`, [t.id]);
     expect(snap.decision).toBe("approved");
@@ -103,16 +103,32 @@ describe("4. Stage permissions", () => {
     t = await changeStage(fx.owner, t.id, { to: "in_review", expected_version: t.version });
     t = await changeStage(fx.owner, t.id, { to: "needs_changes", expected_version: t.version });
     expect((await q(pool(), `select 1 from comments where task_id=$1`, [t.id])).length).toBe(0);
-    expect((await rejects(changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version }))).code).toBe("invalid_transition");
+    expect((await rejects(changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version }))).code).toBe("invalid_transition");
     t = await changeStage(fx.engineer, t.id, { to: "in_progress", expected_version: t.version });
     // Re-verify (fresh snapshot needed)
     const ch = await one(pool(), `select * from checks where task_id=$1`, [t.id]);
     expect(ch.status).toBe("passed");
     t = await changeStage(fx.engineer, t.id, { to: "ready_for_review", expected_version: t.version });
-    t = await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
-    expect(t.stage).toBe("approved");
+    t = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
+    expect(t.stage).toBe("successfully_done");
     const seqs = await q(pool(), `select seq, decision from review_snapshots where task_id=$1 order by seq`, [t.id]);
     expect(seqs.map((s) => s.decision)).toEqual(["needs_changes", "approved"]);
+  });
+
+  it("lets the assignee re-submit Ready for Review directly from Needs Changes", async () => {
+    const fx = await fixture();
+    const w = await world(fx);
+    let t = await makeReady(fx, w);
+    t = await changeStage(fx.owner, t.id, { to: "needs_changes", expected_version: t.version, note: "Fix the 404" });
+    expect(t.stage).toBe("needs_changes");
+    expect(t.returned_at).toBeTruthy();
+    // Same assignee can send the same task back for review without bouncing through In Progress.
+    t = await changeStage(fx.engineer, t.id, { to: "ready_for_review", expected_version: t.version });
+    expect(t.stage).toBe("ready_for_review");
+    expect(t.returned_at).toBeNull();
+    expect(t.ready_by).toBe(fx.engineer.id);
+    t = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
+    expect(t.stage).toBe("successfully_done");
   });
 
   it("optionally stores the Owner's note as an ordinary comment", async () => {
@@ -127,7 +143,7 @@ describe("4. Stage permissions", () => {
     const fx = await fixture();
     const w = await world(fx);
     const t = await makeTask(fx, w);
-    expect((await rejects(changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version }))).code).toBe("invalid_transition");
+    expect((await rejects(changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version }))).code).toBe("invalid_transition");
     expect((await rejects(changeStage(fx.engineer, t.id, { to: "ready_for_review", expected_version: t.version }))).code).toBe("invalid_transition");
     expect((await rejects(changeStage(fx.engineer, t.id, { to: "todo", expected_version: t.version }))).code).toBe("no_change");
   });
@@ -135,9 +151,9 @@ describe("4. Stage permissions", () => {
   it("allows only the Owner to reopen Approved work", async () => {
     const fx = await fixture();
     const t = await makeReady(fx, await world(fx));
-    const a = await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
+    const a = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
     expect((await rejects(changeStage(fx.engineer, t.id, { to: "in_progress", expected_version: a.version }))).status).toBeGreaterThanOrEqual(400);
-    const n = await changeStage(fx.owner, t.id, { to: "needs_changes", expected_version: a.version });
+    const n = await changeStage(fx.owner, t.id, { to: "needs_changes", expected_version: a.version, note: "Reopen for fixes" });
     expect(n.stage).toBe("needs_changes");
     expect(n.approved_at).toBeNull();
   });
@@ -147,9 +163,9 @@ describe("5. Readiness gates", () => {
   it("lists every unmet gate and links to the unfinished item", async () => {
     const fx = await fixture();
     const w = await world(fx);
-    let t = await createTask(fx.engineer, { project_id: w.project.id, milestone_id: w.milestone.id, title: "Bare task" });
-    t = await changeStage(fx.engineer, t.id, { to: "in_progress", expected_version: t.version });
-    const e = await rejects(changeStage(fx.engineer, t.id, { to: "ready_for_review", expected_version: t.version }));
+    let t = await createTask(fx.owner, { project_id: w.project.id, milestone_id: w.milestone.id, title: "Bare task" });
+    t = await changeStage(fx.owner, t.id, { to: "in_progress", expected_version: t.version });
+    const e = await rejects(changeStage(fx.owner, t.id, { to: "ready_for_review", expected_version: t.version }));
     expect(e.code).toBe("not_ready_for_review");
     const codes = e.details.issues.map((i: any) => i.code);
     expect(codes).toEqual(expect.arrayContaining(["no_expected_result", "no_assignee", "no_criteria"]));
@@ -226,13 +242,13 @@ describe("7. Progress and parents", () => {
     const t1 = await makeReady(fx, w, { title: "One" });
     const t2 = await makeReady(fx, w, { title: "Two" });
     await createSubtask(fx.engineer, (await makeTask(fx, w, { title: "Three" })).id, { title: "ignored child" });
-    await changeStage(fx.owner, t1.id, { to: "approved", expected_version: t1.version });
+    await changeStage(fx.owner, t1.id, { to: "successfully_done", expected_version: t1.version });
     let p = await getProject(pool(), fx.owner, w.project.id);
     expect(p.milestones[0]).toMatchObject({ task_total: 3, task_approved: 1 });
     expect(p.project).toMatchObject({ task_total: 3, task_approved: 1 });
 
     // Only 2 of 3 approved -> milestone not complete
-    await changeStage(fx.owner, t2.id, { to: "approved", expected_version: t2.version });
+    await changeStage(fx.owner, t2.id, { to: "successfully_done", expected_version: t2.version });
     p = await getProject(pool(), fx.owner, w.project.id);
     expect(p.milestones[0].completed_at).toBeNull();
   });
@@ -241,7 +257,7 @@ describe("7. Progress and parents", () => {
     const fx = await fixture();
     const w = await world(fx);
     const t = await makeReady(fx, w);
-    await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
+    await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
     let p = await getProject(pool(), fx.owner, w.project.id);
     expect(p.milestones[0].completed_at).not.toBeNull();
     expect(p.project.completed_at).not.toBeNull();
@@ -266,7 +282,7 @@ describe("Duplicate, blockers and bulk", () => {
     const fx = await fixture();
     const t = await makeReady(fx, await world(fx));
     await createComment(fx.owner, t.id, { body: "note" });
-    const a = await changeStage(fx.owner, t.id, { to: "approved", expected_version: t.version });
+    const a = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
     const d = await duplicateTask(fx.engineer, a.id);
     expect(d.stage).toBe("todo");
     expect(d.approved_at).toBeNull();
@@ -281,12 +297,12 @@ describe("Duplicate, blockers and bulk", () => {
     const w = await world(fx);
     const a = await makeTask(fx, w, { title: "A" });
     const b = await makeTask(fx, w, { title: "B" });
-    const e = await rejects(bulkTasks(fx.engineer, { action: "priority", priority: "urgent", items: [{ id: a.id, expected_version: a.version }, { id: b.id, expected_version: b.version + 5 }] }));
+    const e = await rejects(bulkTasks(fx.engineer, { action: "priority", priority: 5, items: [{ id: a.id, expected_version: a.version }, { id: b.id, expected_version: b.version + 5 }] }));
     expect(e.code).toBe("conflict");
-    expect((await fresh(a.id)).priority).toBe("normal");
-    const ok = await bulkTasks(fx.engineer, { action: "priority", priority: "urgent", items: [{ id: a.id, expected_version: a.version }, { id: b.id, expected_version: b.version }] });
+    expect((await fresh(a.id)).priority).toBe(3);
+    const ok = await bulkTasks(fx.engineer, { action: "priority", priority: 5, items: [{ id: a.id, expected_version: a.version }, { id: b.id, expected_version: b.version }] });
     expect(ok.count).toBe(2);
-    expect((await fresh(b.id)).priority).toBe("urgent");
+    expect((await fresh(b.id)).priority).toBe(5);
   });
 
   it("requires confirmation before deleting a project with content and keeps it restorable", async () => {

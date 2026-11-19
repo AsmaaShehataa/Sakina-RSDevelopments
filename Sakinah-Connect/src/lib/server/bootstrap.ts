@@ -39,10 +39,23 @@ export async function createWorkspaceWithOwner(c: PoolClient, o: { name: string;
     [ws.id, o.email, o.name, o.hash],
   );
   // Default employee seat starts Pending with no invented email.
-  await c.query(`insert into members (workspace_id, display_name, role, state) values ($1,'Software Engineer','employee','pending')`, [ws.id]);
+  const emp = await one(
+    c,
+    `insert into members (workspace_id, display_name, role, state) values ($1,'Software Engineer','employee','pending') returning id`,
+    [ws.id],
+  );
+  const dept = await one(
+    c,
+    `insert into departments (workspace_id, name, description, created_by) values ($1,'General','Default company department',$2) returning id`,
+    [ws.id, owner.id],
+  );
+  await c.query(
+    `insert into department_members (department_id, member_id, is_primary, is_admin) values ($1,$2,true,true), ($1,$3,true,false)`,
+    [dept.id, owner.id, emp.id],
+  );
   await c.query(
     `insert into activity (workspace_id, actor_id, action, entity_type, entity_id, note) values ($1,$2,'workspace.bootstrapped','workspace',$1,'Workspace and protected Super Admin created by trusted server command')`,
     [ws.id, owner.id],
   );
-  return { workspaceId: ws.id as string, ownerId: owner.id as string };
+  return { workspaceId: ws.id as string, ownerId: owner.id as string, departmentId: dept.id as string };
 }

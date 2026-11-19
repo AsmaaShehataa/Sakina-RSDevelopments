@@ -38,7 +38,7 @@ export function publicRoute(method: "GET" | "POST", pattern: string, handler: (c
 }
 function add(method: string, pattern: string, handler: Route["handler"], isPublic: boolean, idempotent: boolean) {
   const keys: string[] = [];
-  const re = new RegExp("^" + pattern.replace(/:([a-z_]+)/g, (_m, k) => (keys.push(k), "([^/]+)")) + "/?$");
+  const re = new RegExp("^" + pattern.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, (_m, k) => (keys.push(k), "([^/]+)")) + "/?$");
   routes.push({ method, re, keys, handler, public: isPublic, idempotent });
 }
 

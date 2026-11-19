@@ -8,7 +8,7 @@ import { fmtDate, fmtTime } from "@/lib/shared/format";
 import { useCrumbs } from "@/components/shell";
 import { openTask } from "@/components/task-panel";
 import { useSession } from "@/components/providers";
-import { Chip, Empty, ErrorState, ProgressLine, Spinner, StageChip } from "@/components/ui";
+import { Chip, Empty, ErrorState, Spinner, StageChip, TaskProgress } from "@/components/ui";
 import { WelcomeGreeting } from "@/components/welcome-greeting";
 
 export default function TodayPage() {
@@ -103,10 +103,9 @@ export default function TodayPage() {
               <div className="strong small" style={{ margin: "4px 0 8px" }}>
                 {m.title}
               </div>
-              <ProgressLine done={m.task_approved} total={m.task_total} />
-              <div className="muted tiny" style={{ marginTop: 6 }}>
-                {t("progress.tasks_approved", { done: m.task_approved, total: m.task_total })}
-                {m.target_date ? ` · ${fmtDate(m.target_date)}` : ""}
+              <div style={{ marginTop: 6 }}>
+                <TaskProgress done={m.task_approved} total={m.task_total} counts={m.stage_counts} compact />
+                {m.target_date ? <div className="muted tiny" style={{ marginTop: 4 }}>{fmtDate(m.target_date)}</div> : null}
               </div>
             </Link>
           ))}
