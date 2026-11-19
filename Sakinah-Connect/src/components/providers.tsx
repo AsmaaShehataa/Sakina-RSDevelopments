@@ -59,7 +59,7 @@ type ConfirmOpts = { title: string; message: string; confirmLabel?: string; dang
 const ConfirmContext = createContext<(o: ConfirmOpts) => Promise<boolean>>(async () => false);
 export const useConfirm = () => useContext(ConfirmContext);
 
-const PUBLIC_PATHS = ["/login", "/activate", "/reset", "/forgot"];
+const PUBLIC_PATHS = ["/login", "/activate", "/reset", "/forgot", "/signup"];
 
 function Inner({ children }: { children: ReactNode }) {
   const router = useRouter();

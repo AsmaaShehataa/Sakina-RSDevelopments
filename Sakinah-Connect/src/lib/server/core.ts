@@ -74,6 +74,7 @@ const PREF_FOR_KIND: Partial<Record<NotificationKind, "assigned" | "review" | "c
   rollover: "review",
   event_reminder: "events",
   event_changed: "events",
+  password_reset_request: "review",
 };
 
 export async function activeMembers(c: Db, workspaceId: string) {

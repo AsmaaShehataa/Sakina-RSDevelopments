@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { pool, q } from "@/lib/server/db";
 import { bootstrapOwner } from "@/lib/server/bootstrap";
-import { login, peekToken, activateWithToken, resetThrottle } from "@/lib/server/auth";
+import { login, peekToken, activateWithToken, requestPasswordReset, resetWithToken, resetThrottle } from "@/lib/server/auth";
 import { createMember, updateMember, prepareAccessLink } from "@/lib/server/services/members";
 import { fixture, rejects, TEST_PASSWORD } from "./helpers";
 
@@ -61,6 +61,24 @@ describe("2. Super Admin authority cannot be acquired", () => {
     expect(bad.status).toBe(422);
     const m = await createMember(fx.owner, { display_name: "Ops Manager", role: "employee", email: `emp-${Date.now()}@test.local` });
     expect(m.role).toBe("employee");
+  });
+});
+
+describe("Forgot password", () => {
+  it("prepares a reset link for an active member without revealing unknown emails", async () => {
+    resetThrottle();
+    const fx = await fixture();
+    const unknown = await requestPasswordReset({ email: `nobody-${Date.now()}@test.local` }, "127.0.0.1");
+    expect(unknown.ok).toBe(true);
+    expect((unknown as any).reset_url).toBeUndefined();
+
+    const res = await requestPasswordReset({ email: fx.engineerEmail }, "127.0.0.1");
+    expect(res.ok).toBe(true);
+    expect(res.reset_url).toBeTruthy();
+    const token = res.reset_url!.split("/").pop()!;
+    await resetWithToken(token, { password: "fresh-password-99" });
+    const again = await login({ email: fx.engineerEmail, password: "fresh-password-99" }, "127.0.0.1");
+    expect(again.actor.id).toBe(fx.engineer.id);
   });
 });
 

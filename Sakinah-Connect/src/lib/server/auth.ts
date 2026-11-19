@@ -2,9 +2,21 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Db, maybeOne, one, pool, q, tx } from "./db";
 import { AppError, forbidden, invalid, unauthenticated } from "./errors";
-import { loginSchema, activateSchema, setPasswordSchema } from "../shared/validation";
+import { loginSchema, forgotPasswordSchema, activateSchema, setPasswordSchema } from "../shared/validation";
 import { parse } from "./errors";
+import { notify } from "./core";
 import type { Role, MemberState } from "../shared/constants";
+
+function appUrl() {
+  return (process.env.APP_URL || "http://localhost:3100").replace(/\/$/, "");
+}
+
+/** When true, forgot-password responses may include the reset URL (local/dev testing; no outbound email). */
+function exposeResetUrl() {
+  if (process.env.AUTH_RETURN_RESET_URL === "1") return true;
+  if (process.env.AUTH_RETURN_RESET_URL === "0") return false;
+  return process.env.NODE_ENV !== "production";
+}
 
 export const SESSION_COOKIE = "sb_session";
 export const SESSION_TTL_MS = 14 * 24 * 3600 * 1000;
@@ -212,5 +224,84 @@ export async function resetWithToken(token: string, input: unknown) {
          select workspace_id, id, 'member.password_reset', 'member', id, 'Password reset via link' from members where id=$1`,
       [t.member_id],
     );
+  });
+}
+
+/**
+ * Self-serve forgot password.
+ * - Always returns a generic success payload (does not reveal whether the email exists).
+ * - If an active member with that email exists, prepares a reset token, notifies Super Admins,
+ *   and (outside production, or when AUTH_RETURN_RESET_URL=1) returns reset_url for local testing
+ *   because this workspace has no outbound email.
+ */
+export type ForgotPasswordResult = {
+  ok: true;
+  message: string;
+  reset_url?: string;
+  expires_at?: string;
+};
+
+export async function requestPasswordReset(input: unknown, ip: string): Promise<ForgotPasswordResult> {
+  const { email } = parse(forgotPasswordSchema, input);
+  const key = throttleKey(email, `forgot|${ip}`);
+  checkThrottle(key);
+  recordFail(key); // count every attempt toward the same window
+
+  const generic: ForgotPasswordResult = {
+    ok: true,
+    message: "If that email belongs to an active account, a reset link was prepared.",
+  };
+
+  const m = await maybeOne(
+    pool(),
+    `select id, workspace_id, display_name, email, state, role
+       from members where email=$1`,
+    [email],
+  );
+  if (!m || m.state !== "active" || !m.email) return generic;
+
+  return tx(async (c) => {
+    await c.query(`update member_tokens set used_at=now() where member_id=$1 and kind='reset' and used_at is null`, [m.id]);
+    const token = newToken();
+    const expires = new Date(Date.now() + TOKEN_TTL_MS.reset);
+    await c.query(
+      `insert into member_tokens (member_id, kind, token_hash, expires_at, created_by) values ($1,'reset',$2,$3,$1)`,
+      [m.id, sha256(token), expires],
+    );
+    const resetUrl = `${appUrl()}/reset/${token}`;
+
+    const admins = await q(
+      c,
+      `select id from members
+        where workspace_id=$1 and role='super_admin' and state='active' and id <> $2`,
+      [m.workspace_id, m.id],
+    );
+    await notify(c, {
+      workspaceId: m.workspace_id,
+      actorId: m.id,
+      recipients: admins.map((a) => a.id as string),
+      kind: "password_reset_request",
+      title: `${m.display_name} requested a password reset (${m.email})`,
+      payload: {
+        member_id: m.id,
+        member_email: m.email,
+        reset_url: resetUrl,
+        expires_at: expires.toISOString(),
+      },
+      dedupe: `password-reset-req:${m.id}:${expires.toISOString().slice(0, 13)}`,
+    });
+
+    await c.query(
+      `insert into activity (workspace_id, actor_id, action, entity_type, entity_id, note)
+       values ($1,$2,'member.password_reset_requested','member',$2,'Password reset requested via forgot form')`,
+      [m.workspace_id, m.id],
+    );
+
+    // Expose the link in non-production, when explicitly enabled, or when no other Super Admin
+    // can receive the in-app notice (sole Super Admin recovery without outbound email).
+    if (exposeResetUrl() || admins.length === 0) {
+      return { ...generic, reset_url: resetUrl, expires_at: expires.toISOString() };
+    }
+    return generic;
   });
 }

@@ -86,6 +86,12 @@ export default function LoginPage() {
           <span>{t("auth.sign_in")}</span>
           <ArrowRight size={16} className="flip" />
         </button>
+        <p className="muted small" style={{ margin: "4px 0 0", textAlign: "center" }}>
+          {t("auth.invite_prompt")}{" "}
+          <Link href="/signup" className="auth-forgot">
+            {t("auth.how_to_join")}
+          </Link>
+        </p>
       </form>
     </AuthCard>
   );

@@ -1,6 +1,15 @@
 import { pool } from "./db";
 import { route, publicRoute, raw, sessionCookie, clearCookie } from "./router";
-import { activateWithToken, changeOwnPassword, login, logout, peekToken, resetWithToken, requireOwner } from "./auth";
+import {
+  activateWithToken,
+  changeOwnPassword,
+  login,
+  logout,
+  peekToken,
+  requestPasswordReset,
+  resetWithToken,
+  requireOwner,
+} from "./auth";
 import { AppError, invalid, parse } from "./errors";
 import { changePasswordSchema } from "../shared/validation";
 import * as R from "./readmodels";
@@ -37,6 +46,9 @@ publicRoute("POST", "/auth/login", async (ctx) => {
 publicRoute("POST", "/auth/logout", async (ctx) => {
   await logout(pool(), ctx.token);
   return raw({ ok: true }, 200, { "set-cookie": clearCookie() });
+});
+publicRoute("POST", "/auth/forgot", async (ctx) => {
+  return requestPasswordReset(await ctx.json(), ctx.ip);
 });
 for (const kind of ["activation", "reset"] as const) {
   const seg = kind === "activation" ? "activate" : "reset";

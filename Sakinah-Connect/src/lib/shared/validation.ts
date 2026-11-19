@@ -96,6 +96,7 @@ export const passwordSchema = z
   .max(LIMITS.passwordMax);
 
 export const loginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(LIMITS.passwordMax) }).strict();
+export const forgotPasswordSchema = z.object({ email: emailSchema }).strict();
 export const setPasswordSchema = z
   .object({ password: passwordSchema, confirm: z.string().optional() })
   .strict();

@@ -181,5 +181,6 @@ export const NOTIFICATION_KINDS = [
   "rollover",
   "event_reminder",
   "event_changed",
+  "password_reset_request",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];

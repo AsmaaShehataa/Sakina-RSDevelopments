@@ -58,6 +58,7 @@ export function notificationKindKey(kind: string): string {
     rollover: "rollover",
     event_reminder: "meeting",
     event_changed: "meeting",
+    password_reset_request: "access",
   };
   return map[kind] ?? "other";
 }
