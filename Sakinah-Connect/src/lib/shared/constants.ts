@@ -89,6 +89,10 @@ export const PRIORITY_TONES: Record<Priority, "red" | "amber" | "green"> = {
 
 export const CLASSIFICATIONS = ["task", "bug", "improvement", "setup", "documentation"] as const;
 export type Classification = (typeof CLASSIFICATIONS)[number];
+
+/** My Space personal composer types (ClickUp-style subset). */
+export const PERSONAL_ITEM_TYPES = ["task", "bug", "meeting_note"] as const;
+export type PersonalItemType = (typeof PERSONAL_ITEM_TYPES)[number];
 /** Legacy built-in type keys (still accepted / translated when stored). Type is free text. */
 export const PROJECT_TYPES = ["internal_software", "automation"] as const;
 export type ProjectType = string;

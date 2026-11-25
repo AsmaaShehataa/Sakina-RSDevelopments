@@ -478,16 +478,24 @@ export async function changeStage(actor: Actor, id: string, input: unknown) {
     const from = t.stage as Stage;
     const to = d.to;
     if (from === to) throw invalid(`The task is already ${STAGE_LABELS[to]}.`, undefined, "no_change");
-    const rule = TRANSITIONS[from]?.[to];
+    // Prefer explicit workflow edges; fall back to simplified board moves (Todo / In progress / Completed).
+    let rule = TRANSITIONS[from]?.[to];
+    if (!rule && (to === "todo" || to === "in_progress" || to === "successfully_done")) {
+      rule = { adminOnly: false, reopen: from === "successfully_done" };
+    }
     if (!rule) throw invalid(`${STAGE_LABELS[from]} cannot move directly to ${STAGE_LABELS[to]}.`, { from, to }, "invalid_transition");
 
     const isAdmin = standalone
       ? await isSprintAdmin(c, actor, t.sprint_id!)
       : await isProjectAdministrator(c, actor, t.project_id!);
     const isPrimaryAssignee = t.assignee_id === actor.id;
-    // Collaborators help finish work but cannot change status — only the assignee can.
+    const coAssignee = !isPrimaryAssignee
+      ? await maybeOne(c, `select 1 as ok from task_assignees where task_id=$1 and member_id=$2 limit 1`, [id, actor.id])
+      : null;
+    const isAssignee = isPrimaryAssignee || !!coAssignee;
+    // Collaborators help finish work but cannot change status — only an assignee can.
     if (t.assignee_id) {
-      if (!isPrimaryAssignee) {
+      if (!isAssignee) {
         throw forbidden("Only the assignee can change the status of this task.", "assignee_only_status");
       }
     } else if (!isAdmin) {
@@ -503,7 +511,7 @@ export async function changeStage(actor: Actor, id: string, input: unknown) {
     // Review-pipeline completion still blocks self-approval.
     if (to === "successfully_done") {
       const fromReview = from === "ready_for_review" || from === "in_review";
-      if (fromReview && isPrimaryAssignee)
+      if (fromReview && isAssignee)
         throw forbidden("You cannot approve work you performed or were assigned.", "self_approval");
       const unfinished = await one(
         c,
@@ -579,27 +587,44 @@ export async function changeStage(actor: Actor, id: string, input: unknown) {
         }),
       );
     } else if (to === "successfully_done") {
-      const snap = await maybeOne(c, `select * from review_snapshots where task_id=$1 and valid and decision is null order by seq desc limit 1`, [id]);
-      if (!snap || snap.content_revision !== t.content_revision || snap.review_version !== t.review_version)
-        throw conflict("The work changed after it was submitted. Review the latest version before approving.", "stale_review");
-      if (d.expected_review_version !== undefined && d.expected_review_version !== t.review_version)
-        throw conflict("The work changed while you were reviewing it. Reload and review the latest version.", "stale_review");
-      const r = await evaluateReadiness(c, t);
-      if (!r.ready) throw new AppError(409, "stale_review", "The task no longer meets the review requirements.", { issues: r.issues });
-      sets += ", approved_at=now(), approved_by=$3, reviewer_id=$3";
-      await c.query(`update review_snapshots set decision='approved', decided_by=$2, decided_at=now() where id=$1`, [snap.id, actor.id]);
-      log.snapshot_seq = snap.seq;
-      notifyLater.push(async () =>
-        notify(c, {
-          workspaceId: t.workspace_id,
-          actorId: actor.id,
-          recipients: await taskEngineers(c, t as any),
-          kind: "successfully_done",
-          taskId: id,
-          title: `${t.key} was marked Successfully Done`,
-          dedupe: `done:${id}:${snap.seq}`,
-        }),
-      );
+      // Simplified board / checklist complete (To-do or In Progress → Done) skips the review snapshot.
+      const boardComplete = from === "todo" || from === "in_progress";
+      if (boardComplete) {
+        sets += ", approved_at=now(), approved_by=$3, reviewer_id=$3";
+        notifyLater.push(async () =>
+          notify(c, {
+            workspaceId: t.workspace_id,
+            actorId: actor.id,
+            recipients: await taskEngineers(c, t as any),
+            kind: "successfully_done",
+            taskId: id,
+            title: `${t.key} was marked Successfully Done`,
+            dedupe: `done:${id}:board:${t.version}`,
+          }),
+        );
+      } else {
+        const snap = await maybeOne(c, `select * from review_snapshots where task_id=$1 and valid and decision is null order by seq desc limit 1`, [id]);
+        if (!snap || snap.content_revision !== t.content_revision || snap.review_version !== t.review_version)
+          throw conflict("The work changed after it was submitted. Review the latest version before approving.", "stale_review");
+        if (d.expected_review_version !== undefined && d.expected_review_version !== t.review_version)
+          throw conflict("The work changed while you were reviewing it. Reload and review the latest version.", "stale_review");
+        const r = await evaluateReadiness(c, t);
+        if (!r.ready) throw new AppError(409, "stale_review", "The task no longer meets the review requirements.", { issues: r.issues });
+        sets += ", approved_at=now(), approved_by=$3, reviewer_id=$3";
+        await c.query(`update review_snapshots set decision='approved', decided_by=$2, decided_at=now() where id=$1`, [snap.id, actor.id]);
+        log.snapshot_seq = snap.seq;
+        notifyLater.push(async () =>
+          notify(c, {
+            workspaceId: t.workspace_id,
+            actorId: actor.id,
+            recipients: await taskEngineers(c, t as any),
+            kind: "successfully_done",
+            taskId: id,
+            title: `${t.key} was marked Successfully Done`,
+            dedupe: `done:${id}:${snap.seq}`,
+          }),
+        );
+      }
     } else if (to === "needs_changes") {
       if (from === "successfully_done") {
         await invalidateSnapshot(c, id, "Administrator reopened completed work");

@@ -42,6 +42,7 @@ function personalTaskDto(row: any) {
     priority: row.priority,
     due_date: row.due_date,
     estimate_minutes: row.estimate_minutes,
+    item_type: row.item_type ?? "task",
     personal_project_id: row.personal_project_id,
     personal_project_name: row.personal_project_name ?? null,
     notes_doc: row.notes_doc,
@@ -311,6 +312,15 @@ export async function listPersonalTasks(
   return { items: items.map(personalTaskDto) };
 }
 
+function notesDocFromDescription(text: string | undefined | null) {
+  const trimmed = text?.trim();
+  if (!trimmed) return EMPTY_DOC;
+  return {
+    type: "doc" as const,
+    content: [{ type: "paragraph", content: [{ type: "text", text: trimmed }] }],
+  };
+}
+
 export async function createPersonalTask(actor: Actor, input: unknown) {
   const d = parse(personalTaskCreateSchema, input);
   return tx(async (c) => {
@@ -322,11 +332,12 @@ export async function createPersonalTask(actor: Actor, input: unknown) {
       `select coalesce(max(position), -1) + 1 as n from personal_tasks where owner_id=$1`,
       [actor.id],
     );
+    const notesDoc = d.notes_doc ?? notesDocFromDescription(d.description);
     const row = await one(
       c,
       `insert into personal_tasks
-         (workspace_id, owner_id, personal_project_id, title, stage, priority, due_date, estimate_minutes, position, notes_doc)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         (workspace_id, owner_id, personal_project_id, title, stage, priority, due_date, estimate_minutes, item_type, position, notes_doc)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        returning *`,
       [
         actor.workspaceId,
@@ -337,8 +348,9 @@ export async function createPersonalTask(actor: Actor, input: unknown) {
         d.priority ?? 3,
         d.due_date ?? null,
         d.estimate_minutes ?? null,
+        d.item_type ?? "task",
         pos.n,
-        JSON.stringify(EMPTY_DOC),
+        JSON.stringify(notesDoc),
       ],
     );
     let projectName: string | null = null;

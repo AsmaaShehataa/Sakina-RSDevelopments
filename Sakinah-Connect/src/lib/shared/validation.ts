@@ -763,6 +763,10 @@ export const personalTaskCreateSchema = z
     due_date: nullableDate.optional(),
     estimate_minutes: z.number().int().min(0).max(100_000).nullable().optional(),
     stage: z.enum(STAGES).optional(),
+    item_type: z.enum(["task", "bug", "meeting_note"]).optional(),
+    /** Plain description — stored as a notes document on create. */
+    description: optionalText(LIMITS.description, "Description").optional(),
+    notes_doc: notesDocSchema.optional(),
   })
   .strict();
 
@@ -775,6 +779,7 @@ export const personalTaskUpdateSchema = z
     due_date: nullableDate.optional(),
     estimate_minutes: z.number().int().min(0).max(100_000).nullable().optional(),
     stage: z.enum(STAGES).optional(),
+    item_type: z.enum(["task", "bug", "meeting_note"]).optional(),
     notes_doc: notesDocSchema.optional(),
   })
   .strict();

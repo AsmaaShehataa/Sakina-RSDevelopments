@@ -119,7 +119,7 @@ export type TaskQuery = {
   priority?: string;
   overdue?: string;
   blocked?: string;
-  scope?: string; // all | assigned | assigned_by | mine | action | reviews | history | my_tasks
+  scope?: string; // all | assigned | assigned_by | collaborating | mine | action | reviews | history | my_tasks
   archived?: string; // exclude (default) | include | only
   sort?: string; // manual | due | updated | priority | created
   limit?: string;
@@ -234,22 +234,32 @@ export async function listTasks(db: Db, actor: Actor, qy: TaskQuery) {
 
   switch (qy.scope) {
     case "assigned":
-    case "my_tasks":
+    case "my_tasks": {
+      const me = p(actor.id);
       where.push(
-        `(t.assignee_id = ${p(actor.id)} or exists (select 1 from task_assignees ta where ta.task_id=t.id and ta.member_id=${p(actor.id)}))`,
+        `(t.assignee_id = ${me} or exists (select 1 from task_assignees ta where ta.task_id=t.id and ta.member_id=${me}))`,
       );
       break;
+    }
     case "assigned_by":
       // Tasks this person assigned — keep completed ones in their history, same as assignee My Work.
       where.push(`t.assigned_by = ${p(actor.id)}`);
       break;
-    case "mine":
-      // Assignee or assigner — includes Successfully Done on both sides.
+    case "collaborating": {
+      const me = p(actor.id);
+      where.push(`exists (select 1 from task_collaborators tc where tc.task_id=t.id and tc.member_id=${me})`);
+      break;
+    }
+    case "mine": {
+      // Assignee, assigner, or collaborator — employee's "all my tasks".
+      const me = p(actor.id);
       where.push(
-        `(t.assignee_id = ${p(actor.id)} or t.assigned_by = ${p(actor.id)} ` +
-          `or exists (select 1 from task_assignees ta where ta.task_id=t.id and ta.member_id=${p(actor.id)}))`,
+        `(t.assignee_id = ${me} or t.assigned_by = ${me} ` +
+          `or exists (select 1 from task_assignees ta where ta.task_id=t.id and ta.member_id=${me}) ` +
+          `or exists (select 1 from task_collaborators tc where tc.task_id=t.id and tc.member_id=${me}))`,
       );
       break;
+    }
     case "action":
       if (actor.role === "super_admin") where.push(`t.stage in ('ready_for_review','in_review')`);
       else
@@ -435,7 +445,11 @@ export async function getTaskDetail(db: Db, actor: Actor, idOrKey: string) {
         milestone_title: null,
       };
   const { isProjectAdministrator, isSprintAdmin } = await import("./authz");
-  const isAssignee = t.assignee_id === actor.id;
+  const isPrimaryAssignee = t.assignee_id === actor.id;
+  const coAssignee = !isPrimaryAssignee
+    ? await maybeOne(db, `select 1 as ok from task_assignees where task_id=$1 and member_id=$2`, [id, actor.id])
+    : null;
+  const isAssignee = isPrimaryAssignee || !!coAssignee;
   let can_edit_planning = isAssignee;
   if (!can_edit_planning && t.project_id) {
     can_edit_planning = await isProjectAdministrator(db, actor, t.project_id);
