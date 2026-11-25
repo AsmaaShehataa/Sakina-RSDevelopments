@@ -25,13 +25,14 @@ export function Chip({ tone = "gray", children, title }: { tone?: "gray" | "gree
   );
 }
 
+/** Board status colors: To-do grey · In progress light yellow · Complete green. */
 export const STAGE_TONE: Record<Stage, "gray" | "amber" | "green" | "purple" | "red" | "lime"> = {
   todo: "gray",
   in_progress: "amber",
-  ready_for_review: "green",
-  in_review: "purple",
+  ready_for_review: "amber",
+  in_review: "amber",
   needs_changes: "red",
-  successfully_done: "lime",
+  successfully_done: "green",
 };
 export function StageChip({ stage }: { stage: Stage }) {
   const { t } = useT();
@@ -324,18 +325,77 @@ export function Modal({ open, onClose, title, subtitle, children, small, wide }:
 }
 
 // ------------------------------------------------------------------ popover menu
-export type MenuItem = { key: string; label: ReactNode; onSelect?: () => void; disabled?: boolean; hint?: string; danger?: boolean; checked?: boolean; icon?: ReactNode; lock?: boolean };
+export type MenuItem = {
+  key: string;
+  label?: ReactNode;
+  onSelect?: () => void;
+  disabled?: boolean;
+  hint?: string;
+  danger?: boolean;
+  checked?: boolean;
+  icon?: ReactNode;
+  lock?: boolean;
+  separator?: boolean;
+};
 
-export function Menu({ trigger, items, align = "end", label, className }: { trigger: ReactNode; items: MenuItem[]; align?: "start" | "end"; label: string; className?: string }) {
+export function Menu({
+  trigger,
+  items,
+  align = "end",
+  label,
+  className,
+  fixed = false,
+}: {
+  trigger: ReactNode;
+  items: MenuItem[];
+  align?: "start" | "end";
+  label: string;
+  className?: string;
+  /** Escape overflow:hidden parents (e.g. sprint board table cells). */
+  fixed?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [idx, setIdx] = useState(0);
+  const [fixedPos, setFixedPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
-  const enabled = items.map((i, n) => (i.disabled ? -1 : n)).filter((n) => n >= 0);
+  const popRef = useRef<HTMLDivElement>(null);
+  const enabled = items.map((i, n) => (i.disabled || i.separator ? -1 : n)).filter((n) => n >= 0);
+
+  useLayoutEffect(() => {
+    if (!open || !fixed || !btn.current) {
+      setFixedPos(null);
+      return;
+    }
+    const place = () => {
+      const r = btn.current!.getBoundingClientRect();
+      const popH = popRef.current?.offsetHeight ?? 240;
+      const spaceBelow = window.innerHeight - r.bottom;
+      const openUp = spaceBelow < popH + 8 && r.top > spaceBelow;
+      const top = openUp ? Math.max(8, r.top - popH - 4) : r.bottom + 4;
+      if (align === "end") {
+        setFixedPos({ top, right: Math.max(8, window.innerWidth - r.right) });
+      } else {
+        setFixedPos({ top, left: Math.max(8, r.left) });
+      }
+    };
+    place();
+    requestAnimationFrame(place);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, fixed, align]);
 
   useEffect(() => {
     if (!open) return;
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const away = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
   }, [open]);
@@ -372,32 +432,61 @@ export function Menu({ trigger, items, align = "end", label, className }: { trig
     } else if (e.key === "Tab") setOpen(false);
   };
 
+  const menuPop = open ? (
+    <div
+      ref={popRef}
+      className={`menu-pop ${align}${fixed ? " is-fixed" : ""}`}
+      role="menu"
+      style={
+        fixed && fixedPos
+          ? {
+              position: "fixed",
+              top: fixedPos.top,
+              left: fixedPos.left,
+              right: fixedPos.right,
+              bottom: "auto",
+            }
+          : undefined
+      }
+    >
+      {items.map((i, n) =>
+        i.separator ? (
+          <div key={i.key} className="menu-sep" role="separator" />
+        ) : (
+          <button
+            key={i.key}
+            role="menuitem"
+            type="button"
+            className={`menu-item${n === idx ? " active" : ""}${i.danger ? " danger" : ""}`}
+            aria-disabled={i.disabled || undefined}
+            onMouseEnter={() => !i.disabled && setIdx(n)}
+            onClick={() => choose(i)}
+          >
+            <span className="menu-check">{i.checked ? <Check size={13} /> : i.lock ? <Lock size={12} /> : i.icon}</span>
+            <span className="menu-label">
+              {i.label}
+              {i.hint && <span className="menu-hint">{i.hint}</span>}
+            </span>
+          </button>
+        ),
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className={`menu ${className ?? ""}`} ref={ref} onKeyDown={onKey} onClick={(e) => e.stopPropagation()}>
-      <button ref={btn} type="button" className="menu-trigger" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => (setIdx(Math.max(0, items.findIndex((i) => i.checked))), setOpen(!open))}>
+      <button
+        ref={btn}
+        type="button"
+        className="menu-trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={() => (setIdx(Math.max(0, items.findIndex((i) => i.checked))), setOpen(!open))}
+      >
         {trigger}
       </button>
-      {open && (
-        <div className={`menu-pop ${align}`} role="menu">
-          {items.map((i, n) => (
-            <button
-              key={i.key}
-              role="menuitem"
-              type="button"
-              className={`menu-item${n === idx ? " active" : ""}${i.danger ? " danger" : ""}`}
-              aria-disabled={i.disabled || undefined}
-              onMouseEnter={() => !i.disabled && setIdx(n)}
-              onClick={() => choose(i)}
-            >
-              <span className="menu-check">{i.checked ? <Check size={13} /> : i.lock ? <Lock size={12} /> : i.icon}</span>
-              <span className="menu-label">
-                {i.label}
-                {i.hint && <span className="menu-hint">{i.hint}</span>}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+      {menuPop}
     </div>
   );
 }
@@ -410,6 +499,10 @@ export function StageMenu({
   pending,
   compact = true,
   label,
+  fixed = false,
+  stages,
+  labels,
+  freeMove = false,
 }: {
   stage: Stage;
   role: "super_admin" | "manager" | "employee" | "owner" | "engineer";
@@ -417,10 +510,39 @@ export function StageMenu({
   pending?: boolean;
   compact?: boolean;
   label?: string;
+  /** Use fixed menu positioning so table overflow does not clip the list. */
+  fixed?: boolean;
+  /** Limit options (e.g. board: To-do / In progress / Completed). */
+  stages?: readonly Stage[];
+  /** Optional display labels keyed by stage. */
+  labels?: Partial<Record<Stage, string>>;
+  /** Allow any listed stage without transition / role gating (board mode). */
+  freeMove?: boolean;
 }) {
   const { t } = useT();
   const canAdmin = role === "super_admin" || role === "owner" || role === "manager";
-  const items: MenuItem[] = STAGES.map((s) => {
+  const options = stages ?? STAGES;
+  const display = (s: Stage) => labels?.[s] ?? t(`stage.${s}`);
+  // Map review pipeline stages onto the simplified board option for highlight.
+  const current =
+    freeMove && !options.includes(stage)
+      ? stage === "successfully_done"
+        ? "successfully_done"
+        : stage === "todo"
+          ? "todo"
+          : "in_progress"
+      : stage;
+  const items: MenuItem[] = options.map((s) => {
+    if (freeMove) {
+      return {
+        key: s,
+        label: display(s),
+        checked: s === current,
+        disabled: s === current,
+        icon: <span className={`stage-dot stage-${s}`} aria-hidden />,
+        onSelect: () => onSelect(s),
+      };
+    }
     const rule = TRANSITIONS[stage]?.[s];
     const adminOnly = !!rule?.adminOnly;
     let disabled = false;
@@ -435,7 +557,7 @@ export function StageMenu({
     }
     return {
       key: s,
-      label: t(`stage.${s}`),
+      label: display(s),
       checked: s === stage,
       disabled: disabled || s === stage,
       hint,
@@ -444,16 +566,18 @@ export function StageMenu({
       onSelect: () => onSelect(s),
     };
   });
+  const triggerStage = freeMove ? current : stage;
   return (
     <Menu
       label={label ?? t("stage.change")}
       align="end"
       className="stage-menu"
+      fixed={fixed}
       items={items}
       trigger={
-        <span className={`stage-btn ${STAGE_TONE[stage]}${compact ? " compact" : ""}`}>
+        <span className={`stage-btn ${STAGE_TONE[triggerStage]}${compact ? " compact" : ""}`}>
           {pending ? <Spinner size={11} /> : null}
-          {t(`stage.${stage}`)}
+          {display(triggerStage)}
           <ChevronDown size={13} />
         </span>
       }

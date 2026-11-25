@@ -244,6 +244,8 @@ export async function addProjectMemberRoute(actor: Actor, projectId: string, inp
         if (!sm) throw invalid("Project Owners can only add existing sprint members. Ask a supervising administrator to invite someone outside the sprint.");
       }
     }
+    const { assertEligibleProjectMember } = await import("../authz");
+    await assertEligibleProjectMember(c, projectId, data.member_id);
     await addProjectMember(c, projectId, data.member_id, role, { ensureSprint: true });
     await notify(c, {
       workspaceId: actor.workspaceId,

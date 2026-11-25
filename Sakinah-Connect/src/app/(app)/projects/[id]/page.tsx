@@ -1,7 +1,7 @@
 "use client";
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Columns3, LayoutGrid, List, Plus, Rows3 } from "lucide-react";
+import { List, Plus, Rows3 } from "lucide-react";
 import { ApiError, get, post, del, newKey, useApi } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
 import { fmtDate } from "@/lib/shared/format";
@@ -11,7 +11,7 @@ import { EditMilestoneModal, EditProjectModal, NewMilestoneModal, NewTaskModal }
 import { MilestoneWorkBoard, TaskViews } from "@/components/task-views";
 import { Chip, ErrorState, Modal, Spinner, TaskProgress } from "@/components/ui";
 
-type ProjectWorkView = "milestones" | "kanban" | "board" | "list";
+type ProjectWorkView = "milestones" | "tasks";
 
 type Milestone = {
   id: string;
@@ -54,13 +54,16 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   ]);
 
   useEffect(() => {
-    const deptId = data?.project?.department_id;
-    if (!deptId) {
+    const deptIds = [
+      data?.project?.department_id,
+      ...((data?.project?.collaborating_departments as { id: string }[] | undefined) ?? []).map((d) => d.id),
+    ].filter(Boolean) as string[];
+    if (!deptIds.length) {
       setAssignees([]);
       return;
     }
     let cancelled = false;
-    get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(deptId)}`)
+    get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(deptIds.join(","))}`)
       .then((r) => {
         if (!cancelled) setAssignees(r.items);
       })
@@ -70,7 +73,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
     return () => {
       cancelled = true;
     };
-  }, [data?.project?.department_id]);
+  }, [data?.project?.department_id, data?.project?.collaborating_departments]);
 
   const remove = async () => {
     if (!data?.project) return;
@@ -187,6 +190,12 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
           <div className="row gap8">
             <Chip tone={status === "active" ? "green" : status === "paused" ? "amber" : "gray"}>{t(`projects.status.${status}`)}</Chip>
             <span className="mono muted">{p.key_prefix}</span>
+            {p.department_name ? <Chip tone="gray">{p.department_name}</Chip> : null}
+            {(p.collaborating_departments as { id: string; name: string }[] | undefined)?.map((d) => (
+              <Chip key={d.id} tone="blue">
+                {d.name}
+              </Chip>
+            ))}
           </div>
           <h1>{p.name}</h1>
           {p.purpose ? <p className="muted small project-purpose">{p.purpose}</p> : null}
@@ -227,29 +236,26 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       <section className="project-section">
         <div className="view-toolbar project-work-toolbar">
           <div className="view-sel" role="group" aria-label={t("view.label")}>
-            {(
-              [
-                { id: "milestones" as const, icon: Rows3, label: t("view.milestones") },
-                { id: "kanban" as const, icon: Columns3, label: t("view.kanban") },
-                { id: "board" as const, icon: LayoutGrid, label: t("view.board") },
-                { id: "list" as const, icon: List, label: t("view.list") },
-              ] as const
-            ).map((v) => {
-              const Icon = v.icon;
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  className={`view-btn${workView === v.id ? " active" : ""}`}
-                  aria-pressed={workView === v.id}
-                  onClick={() => setWorkView(v.id)}
-                  title={v.label}
-                >
-                  <Icon size={14} />
-                  <span className="only-desktop">{v.label}</span>
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              className={`view-btn${workView === "milestones" ? " active" : ""}`}
+              aria-pressed={workView === "milestones"}
+              onClick={() => setWorkView("milestones")}
+              title={t("view.milestones")}
+            >
+              <Rows3 size={14} />
+              <span className="only-desktop">{t("view.milestones")}</span>
+            </button>
+            <button
+              type="button"
+              className={`view-btn${workView === "tasks" ? " active" : ""}`}
+              aria-pressed={workView === "tasks"}
+              onClick={() => setWorkView("tasks")}
+              title={t("tasks.title")}
+            >
+              <List size={14} />
+              <span className="only-desktop">{t("tasks.title")}</span>
+            </button>
           </div>
         </div>
 
@@ -272,11 +278,26 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
           />
         ) : (
           <TaskViews
-            key={workView}
+            key={`project-tasks-${id}`}
             query={`project_id=${encodeURIComponent(id)}&limit=200`}
-            defaultView={workView}
-            views={[workView]}
+            defaultView="list"
+            views={["list"]}
             showSelector={false}
+            listGroupBy="stage"
+            groupModes={["stage", "assignee", "sprint"]}
+            notionToolbar
+            defaultPropsVisible={{ project: false, sprint: true }}
+            propertyKeys={[
+              "assignee",
+              "collaborators",
+              "due",
+              "estimate",
+              "urgency",
+              "sprint",
+              "subtasks",
+              "status",
+            ]}
+            filterFields={["sprint", "status", "assignee"]}
             assignees={assignees}
             onRefresh={refresh}
             emptyAction={

@@ -4,6 +4,7 @@ const nextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   serverExternalPackages: ["pg", "bcryptjs"],
+  transpilePackages: ["@excalidraw/excalidraw"],
   async headers() {
     return [
       {

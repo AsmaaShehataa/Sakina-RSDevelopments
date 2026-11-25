@@ -118,7 +118,7 @@ export async function restoreItem(actor: Actor, kind: Kind, id: string, opts: Op
     if (REVIEWED_STAGES.includes(task.stage as any)) task = await applyReviewImpact(c, actor, task, { material: true, reason: "Subtask restored", confirm: opts.confirm_reopen });
     await c.query(`update subtasks set deleted_at=null, deleted_by=null, delete_batch=null, version=version+1 where id=$1`, [id]);
     await logActivity(c, actor, { action: "subtask.restored", entityType: "subtask", entityId: id, projectId: task.project_id, milestoneId: task.milestone_id, taskId: task.id });
-    await recomputeMilestone(c, ws, task.milestone_id);
+    if (task.milestone_id) await recomputeMilestone(c, ws, task.milestone_id);
     return { ok: true };
   });
 }

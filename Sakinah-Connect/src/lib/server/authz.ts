@@ -102,13 +102,98 @@ export async function isProjectMember(db: C, actor: Actor, projectId: string): P
   return !!r;
 }
 
-/** Project Owner / Sprint Admin / Dept Admin / Super Admin over the project. */
+/** Owning or collaborating department admin (not full project admin). */
+export async function isProjectDepartmentAdmin(db: C, actor: Actor, projectId: string): Promise<boolean> {
+  if (isSuperAdmin(actor.role)) return true;
+  const r = await maybeOne(
+    db,
+    `select 1
+       from projects p
+       join department_members dm on dm.member_id = $2 and dm.is_admin
+      where p.id = $1 and (
+        dm.department_id = p.department_id
+        or exists (
+          select 1 from project_participating_departments ppd
+           where ppd.project_id = p.id and ppd.department_id = dm.department_id
+        )
+      )`,
+    [projectId, actor.id],
+  );
+  return !!r;
+}
+
+/** Project roster member, owning/collab dept admin, or Super Admin — for read access. */
+export async function canViewProject(db: C, actor: Actor, projectId: string): Promise<boolean> {
+  if (await isProjectMember(db, actor, projectId)) return true;
+  return isProjectDepartmentAdmin(db, actor, projectId);
+}
+
+/** Project Owner / Sprint Admin / Super Admin over the project. Collaborating dept admins are not included. */
 export async function isProjectAdministrator(db: C, actor: Actor, projectId: string): Promise<boolean> {
   return isProjectOwner(db, actor, projectId);
 }
 
+/**
+ * Full project admin, or department admin of a project department that also contains targetMemberId.
+ * Used so collaborating dept admins can manage tasks for their own people only.
+ */
+export async function canManageDeptMemberTasks(
+  db: C,
+  actor: Actor,
+  projectId: string,
+  targetMemberId: string | null | undefined,
+): Promise<boolean> {
+  if (await isProjectAdministrator(db, actor, projectId)) return true;
+  if (!targetMemberId) return false;
+  const r = await maybeOne(
+    db,
+    `select 1
+       from projects p
+       join department_members actor_dm
+         on actor_dm.member_id = $2 and actor_dm.is_admin
+       join department_members target_dm
+         on target_dm.member_id = $3 and target_dm.department_id = actor_dm.department_id
+      where p.id = $1 and (
+        actor_dm.department_id = p.department_id
+        or exists (
+          select 1 from project_participating_departments ppd
+           where ppd.project_id = p.id and ppd.department_id = actor_dm.department_id
+        )
+      )`,
+    [projectId, actor.id, targetMemberId],
+  );
+  return !!r;
+}
+
+/** Member must belong to the project's owning or collaborating department. */
+export async function assertEligibleProjectMember(db: C, projectId: string, memberId: string) {
+  const ok = await maybeOne(
+    db,
+    `select 1
+       from projects p
+       join department_members dm on dm.member_id = $2
+      where p.id = $1 and (
+        dm.department_id = p.department_id
+        or exists (
+          select 1 from project_participating_departments ppd
+           where ppd.project_id = p.id and ppd.department_id = dm.department_id
+        )
+      )`,
+    [projectId, memberId],
+  );
+  if (!ok) {
+    throw invalid("That person must belong to the project's owning or collaborating department.", {
+      fields: { member_id: "Not in project departments" },
+    });
+  }
+}
+
 export async function requireProjectMember(db: C, actor: Actor, projectId: string) {
   if (!(await isProjectMember(db, actor, projectId))) throw forbidden("You do not have access to this project.", "project_forbidden");
+}
+
+export async function requireProjectView(db: C, actor: Actor, projectId: string) {
+  if (!(await canViewProject(db, actor, projectId))) throw forbidden("You do not have access to this project.", "project_forbidden");
 }
 
 export async function requireProjectAdministrator(db: C, actor: Actor, projectId: string) {
@@ -166,12 +251,42 @@ export function visibleProjectsSql(actor: Actor, start = 1): { sql: string; para
   if (isSuperAdmin(actor.role)) {
     return { sql: `p.workspace_id = $${start}`, params: [actor.workspaceId] };
   }
+  // Roster membership, or admin of owning / collaborating department.
   return {
-    sql: `p.workspace_id = $${start} and exists (
-      select 1 from project_members pm where pm.project_id = p.id and pm.member_id = $${start + 1}
+    sql: `p.workspace_id = $${start} and (
+      exists (select 1 from project_members pm where pm.project_id = p.id and pm.member_id = $${start + 1})
+      or exists (
+        select 1 from department_members dm
+         where dm.member_id = $${start + 1} and dm.is_admin
+           and (
+             dm.department_id = p.department_id
+             or exists (
+               select 1 from project_participating_departments ppd
+                where ppd.project_id = p.id and ppd.department_id = dm.department_id
+             )
+           )
+      )
     )`,
     params: [actor.workspaceId, actor.id],
   };
+}
+
+/** Shared visibility predicate for list queries (alias `p` = projects). Uses actor param at $n. */
+export function projectVisibilityExistsSql(actorParam: string): string {
+  return `(
+    exists (select 1 from project_members pm where pm.project_id = p.id and pm.member_id = ${actorParam})
+    or exists (
+      select 1 from department_members dm
+       where dm.member_id = ${actorParam} and dm.is_admin
+         and (
+           dm.department_id = p.department_id
+           or exists (
+             select 1 from project_participating_departments ppd
+              where ppd.project_id = p.id and ppd.department_id = dm.department_id
+           )
+         )
+    )
+  )`;
 }
 
 export function visibleSprintsSql(actor: Actor, start = 1): { sql: string; params: unknown[] } {

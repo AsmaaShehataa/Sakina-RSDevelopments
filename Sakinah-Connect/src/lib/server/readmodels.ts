@@ -75,13 +75,21 @@ export async function sessionInfo(db: Db, actor: Actor) {
 }
 
 // ------------------------------------------------------------------ tasks
+/** $ACCESS is replaced with a boolean SQL expr: whether the actor may see the project. */
 const TASK_SELECT = `
-  t.id, t.key, t.seq, t.project_id, t.milestone_id, t.title, t.description, t.expected_result, t.classification,
-  t.assignee_id, t.assigned_by, t.priority, t.due_date, t.stage, t.position, t.content_revision, t.review_version, t.version,
-  t.details, t.tested_build, t.environment, t.ready_at, t.approved_at, t.returned_at, t.created_at, t.updated_at, t.is_sample,
-  p.name as project_name, p.key_prefix as project_key, p.type as project_type, (p.archived_at is not null) as project_archived,
-  m.title as milestone_title, asg.display_name as assignee_name, asg.role as assignee_role,
+  t.id, t.key, t.seq, t.project_id, t.milestone_id, t.sprint_id, t.title, t.description, t.expected_result, t.classification,
+  t.assignee_id, t.assigned_by, t.priority, t.due_date, t.estimate_minutes, t.parent_task_id, t.stage, t.position, t.content_revision, t.review_version, t.version,
+  t.details, t.notes_doc, t.tested_build, t.environment, t.ready_at, t.approved_at, t.returned_at, t.created_at, t.updated_at, t.is_sample,
+  case when ($ACCESS) then p.name else null end as project_name,
+  case when ($ACCESS) then p.key_prefix else null end as project_key,
+  p.type as project_type, (p.archived_at is not null) as project_archived,
+  ($ACCESS) as project_accessible,
+  coalesce(t.sprint_id, p.sprint_id) as effective_sprint_id,
+  (select s.name from sprints s where s.id = coalesce(t.sprint_id, p.sprint_id)) as sprint_name,
+  case when ($ACCESS) then m.title else null end as milestone_title,
+  asg.display_name as assignee_name, asg.role as assignee_role,
   ab.display_name as assigned_by_name, ab.role as assigned_by_role,
+  pt.title as parent_task_title, pt.key as parent_task_key,
   (select count(*) from subtasks s where s.task_id=t.id and s.deleted_at is null)::int as sub_total,
   (select count(*) from subtasks s where s.task_id=t.id and s.deleted_at is null and s.status='done')::int as sub_done,
   (select count(*) from comments cm where cm.task_id=t.id and cm.deleted_at is null)::int as comment_count,
@@ -95,8 +103,9 @@ const TASK_SELECT = `
 
 const TASK_FROM = `
   from tasks t
-  join projects p on p.id = t.project_id
-  join milestones m on m.id = t.milestone_id
+  left join projects p on p.id = t.project_id
+  left join milestones m on m.id = t.milestone_id
+  left join tasks pt on pt.id = t.parent_task_id and pt.deleted_at is null
   left join members asg on asg.id = t.assignee_id
   left join members ab on ab.id = t.assigned_by`;
 
@@ -130,23 +139,84 @@ export async function workspaceTz(db: Db, workspaceId: string): Promise<string> 
   return r?.timezone || "Africa/Cairo";
 }
 
+function renderTaskSelect(accessExpr: string, tzParam: string) {
+  return TASK_SELECT.replaceAll("$ACCESS", accessExpr).replaceAll("$TZ", tzParam);
+}
+
 export async function listTasks(db: Db, actor: Actor, qy: TaskQuery) {
   const tz = await workspaceTz(db, actor.workspaceId);
   const params: unknown[] = [actor.workspaceId, tz];
   const p = (v: unknown) => (params.push(v), `$${params.length}`);
-  const where: string[] = ["t.workspace_id = $1", "$2::text is not null", "t.deleted_at is null", "p.deleted_at is null", "m.deleted_at is null"];
+  const where: string[] = [
+    "t.workspace_id = $1",
+    "$2::text is not null",
+    "t.deleted_at is null",
+    "(p.id is null or p.deleted_at is null)",
+    "(m.id is null or m.deleted_at is null)",
+  ];
 
-  // Membership visibility (Super Admin sees all)
-  if (actor.role !== "super_admin") {
-    where.push(`exists (select 1 from project_members pm where pm.project_id = t.project_id and pm.member_id = ${p(actor.id)})`);
+  const { projectVisibilityExistsSql } = await import("./authz");
+  // Push actor id early so SELECT can reuse the same placeholder for project_accessible.
+  const actorPh = actor.role === "super_admin" ? null : p(actor.id);
+  const accessExpr =
+    actor.role === "super_admin" || !actorPh
+      ? "true"
+      : `(t.project_id is null or ${projectVisibilityExistsSql(actorPh)})`;
+  const sprintMemberSql = (sprintExpr: string, memberPh: string) => `(
+    exists (select 1 from sprint_members sm where sm.sprint_id = ${sprintExpr} and sm.member_id = ${memberPh})
+    or exists (select 1 from sprint_admins sa where sa.sprint_id = ${sprintExpr} and sa.member_id = ${memberPh})
+    or exists (
+      select 1 from sprints s
+      join department_members dm on dm.department_id = s.managing_department_id and dm.member_id = ${memberPh} and dm.is_admin
+      where s.id = ${sprintExpr}
+    )
+  )`;
+
+  // Membership / collaborating dept-admin visibility (Super Admin sees all).
+  // Sprint board: supervising admins see every task; assignees only see their own involvement
+  // (assignee, collaborator, or parent of such a task). Project name stays redacted when not invited.
+  if (actor.role !== "super_admin" && actorPh) {
+    if (qy.sprint_id) {
+      where.push(`(
+        ${sprintMemberSql("coalesce(p.sprint_id, t.sprint_id)", actorPh)}
+        or (t.project_id is not null and ${projectVisibilityExistsSql(actorPh)})
+      )`);
+      const { isSprintAdmin } = await import("./authz");
+      if (!(await isSprintAdmin(db, actor, assertUuid(qy.sprint_id)))) {
+        where.push(`(
+          t.assignee_id = ${actorPh}
+          or exists (select 1 from task_collaborators tc where tc.task_id = t.id and tc.member_id = ${actorPh})
+          or exists (select 1 from task_assignees ta where ta.task_id = t.id and ta.member_id = ${actorPh})
+          or exists (
+            select 1 from tasks c
+            where c.parent_task_id = t.id
+              and c.deleted_at is null
+              and c.workspace_id = t.workspace_id
+              and (
+                c.assignee_id = ${actorPh}
+                or exists (select 1 from task_collaborators tc2 where tc2.task_id = c.id and tc2.member_id = ${actorPh})
+                or exists (select 1 from task_assignees ta2 where ta2.task_id = c.id and ta2.member_id = ${actorPh})
+              )
+          )
+        )`);
+      }
+    } else {
+      where.push(`(
+        (t.project_id is not null and ${projectVisibilityExistsSql(actorPh)})
+        or (t.project_id is null and t.sprint_id is not null and ${sprintMemberSql("t.sprint_id", actorPh)})
+      )`);
+    }
   }
 
   const archived = qy.archived || "exclude";
-  if (archived === "exclude") where.push("p.archived_at is null");
+  if (archived === "exclude") where.push("(p.id is null or p.archived_at is null)");
   else if (archived === "only") where.push("p.archived_at is not null");
 
   if (qy.project_id) where.push(`t.project_id = ${p(assertUuid(qy.project_id))}`);
-  if ((qy as any).sprint_id) where.push(`p.sprint_id = ${p(assertUuid((qy as any).sprint_id))}`);
+  if (qy.sprint_id) {
+    const sid = p(assertUuid(qy.sprint_id));
+    where.push(`(p.sprint_id = ${sid} or (t.project_id is null and t.sprint_id = ${sid}))`);
+  }
   if (qy.milestone_id) where.push(`t.milestone_id = ${p(assertUuid(qy.milestone_id))}`);
   if (qy.ids) where.push(`t.id = any(${p(qy.ids.split(",").map(assertUuid))}::uuid[])`);
   if (qy.assignee === "me") where.push(`t.assignee_id = ${p(actor.id)}`);
@@ -232,12 +302,13 @@ export async function listTasks(db: Db, actor: Actor, qy: TaskQuery) {
   const total = totalRow.n as number;
   const rows = await q(
     db,
-    `select ${TASK_SELECT.replace("$TZ", "$2")} ${TASK_FROM} where ${where.join(" and ")} order by ${order}, t.id limit ${limit + 1} offset ${offset}`,
+    `select ${renderTaskSelect(accessExpr, "$2")} ${TASK_FROM} where ${where.join(" and ")} order by ${order}, t.id limit ${limit + 1} offset ${offset}`,
     params,
   );
   const hasMore = rows.length > limit;
   const items = rows.slice(0, limit);
   await attachSubtasks(db, items);
+  await attachCollaborators(db, items);
   return { items, stage_counts, total, next_cursor: hasMore ? encodeCursor(offset + limit) : null };
 }
 
@@ -260,6 +331,26 @@ async function attachSubtasks(db: Db, items: any[]) {
   for (const i of items) i.subtasks = by.get(i.id) ?? [];
 }
 
+async function attachCollaborators(db: Db, items: any[]) {
+  if (!items.length) return;
+  const rows = await q(
+    db,
+    `select tc.task_id, tc.member_id as id, m.display_name
+       from task_collaborators tc
+       join members m on m.id = tc.member_id
+      where tc.task_id = any($1::uuid[])
+      order by m.display_name`,
+    [items.map((i) => i.id)],
+  );
+  const by = new Map<string, { id: string; display_name: string }[]>();
+  for (const r of rows) {
+    const list = by.get(r.task_id) ?? [];
+    list.push({ id: r.id, display_name: r.display_name });
+    by.set(r.task_id, list);
+  }
+  for (const i of items) i.collaborators = by.get(i.id) ?? [];
+}
+
 /** Accepts a UUID or a readable key such as HR-005. */
 export async function resolveTaskId(db: Db, actor: Actor, idOrKey: string): Promise<string> {
   const isUuid = /^[0-9a-f-]{36}$/i.test(idOrKey);
@@ -277,15 +368,38 @@ export async function resolveTaskId(db: Db, actor: Actor, idOrKey: string): Prom
 export async function getTaskDetail(db: Db, actor: Actor, idOrKey: string) {
   const id = await resolveTaskId(db, actor, idOrKey);
   const tz = await workspaceTz(db, actor.workspaceId);
+  const { projectVisibilityExistsSql, canViewProject } = await import("./authz");
+  const accessExpr =
+    actor.role === "super_admin"
+      ? "true"
+      : `(t.project_id is null or ${projectVisibilityExistsSql("$4")})`;
+  // Super Admin select has no $4; only bind actor id when the access expr needs it.
+  const detailParams =
+    actor.role === "super_admin" ? [id, actor.workspaceId, tz] : [id, actor.workspaceId, tz, actor.id];
   const t = await maybeOne(
     db,
-    `select ${TASK_SELECT.replace("$TZ", "$3")}, t.deleted_at, p.deleted_at as project_deleted_at, p.context_revision,
+    `select ${renderTaskSelect(accessExpr, "$3")}, t.deleted_at, p.deleted_at as project_deleted_at, p.context_revision,
             (select display_name from members x where x.id=t.approved_by) as approved_by_name
        ${TASK_FROM} where t.id=$1 and t.workspace_id=$2`,
-    [id, actor.workspaceId, tz],
+    detailParams,
   );
   if (!t) throw notFound("Task");
+  // Project-backed tasks require project membership to open the full panel.
+  if (t.project_id && actor.role !== "super_admin" && !(await canViewProject(db, actor, t.project_id))) {
+    throw notFound("Task");
+  }
   await attachSubtasks(db, [t]);
+  await attachCollaborators(db, [t]);
+  const child_tasks = await q(
+    db,
+    `select c.id, c.key, c.title, c.stage, c.assignee_id, c.priority, c.due_date, c.version,
+            asg.display_name as assignee_name
+       from tasks c
+       left join members asg on asg.id = c.assignee_id
+      where c.parent_task_id=$1 and c.workspace_id=$2 and c.deleted_at is null
+      order by c.position, c.created_at`,
+    [id, actor.workspaceId],
+  );
   const checks = await q(
     db,
     `select c.*, u.display_name as tested_by_name from checks c left join members u on u.id=c.tested_by
@@ -303,18 +417,34 @@ export async function getTaskDetail(db: Db, actor: Actor, idOrKey: string) {
   );
   const snapshot = await maybeOne(db, `select s.*, u.display_name as actor_name, d.display_name as decided_by_name from review_snapshots s left join members u on u.id=s.actor_id left join members d on d.id=s.decided_by where s.task_id=$1 order by s.seq desc limit 1`, [id]);
   const readiness = await evaluateReadiness(db, { ...t, workspace_id: actor.workspaceId, deleted_at: t.deleted_at } as unknown as TaskRow);
-  const crumbs = await one(
-    db,
-    `select p.id as project_id, p.name as project_name, p.sprint_id,
-            (select s.name from sprints s where s.id=p.sprint_id) as sprint_name,
-            m.id as milestone_id, m.title as milestone_title
-       from milestones m join projects p on p.id=m.project_id where m.id=$1`,
-    [t.milestone_id],
-  );
-  const { isProjectAdministrator } = await import("./authz");
-  const can_edit_planning = await isProjectAdministrator(db, actor, t.project_id);
+  const crumbs = t.milestone_id
+    ? await one(
+        db,
+        `select p.id as project_id, p.name as project_name, p.sprint_id,
+                (select s.name from sprints s where s.id=p.sprint_id) as sprint_name,
+                m.id as milestone_id, m.title as milestone_title
+           from milestones m join projects p on p.id=m.project_id where m.id=$1`,
+        [t.milestone_id],
+      )
+    : {
+        project_id: t.project_id,
+        project_name: t.project_name ?? null,
+        sprint_id: t.effective_sprint_id ?? t.sprint_id ?? null,
+        sprint_name: t.sprint_name ?? null,
+        milestone_id: null,
+        milestone_title: null,
+      };
+  const { isProjectAdministrator, isSprintAdmin } = await import("./authz");
+  const isAssignee = t.assignee_id === actor.id;
+  let can_edit_planning = isAssignee;
+  if (!can_edit_planning && t.project_id) {
+    can_edit_planning = await isProjectAdministrator(db, actor, t.project_id);
+  } else if (!can_edit_planning && t.sprint_id && !t.project_id) {
+    can_edit_planning = await isSprintAdmin(db, actor, t.sprint_id);
+  }
+  const notesWritable = !t.deleted_at && !t.project_deleted_at && !t.project_archived;
   return {
-    task: { ...t, deleted: !!t.deleted_at || !!t.project_deleted_at },
+    task: { ...t, deleted: !!t.deleted_at || !!t.project_deleted_at, child_tasks },
     checks,
     links,
     blockers,
@@ -322,6 +452,9 @@ export async function getTaskDetail(db: Db, actor: Actor, idOrKey: string) {
     readiness,
     crumbs,
     can_edit_planning,
+    can_edit_as_assignee: isAssignee,
+    can_edit_notes: notesWritable,
+    child_tasks,
   };
 }
 
@@ -348,6 +481,12 @@ const PROJECT_SELECT = `
   p.sprint_id,
   p.department_id,
   (select d.name from departments d where d.id=p.department_id) as department_name,
+  coalesce((
+    select jsonb_agg(jsonb_build_object('id', d.id, 'name', d.name) order by d.name)
+      from project_participating_departments ppd
+      join departments d on d.id = ppd.department_id
+     where ppd.project_id = p.id
+  ), '[]'::jsonb) as collaborating_departments,
   (select s.name from sprints s where s.id=p.sprint_id) as sprint_name,
   (select s.status from sprints s where s.id=p.sprint_id) as sprint_status`;
 
@@ -363,11 +502,12 @@ export async function listProjects(
   actor: Actor,
   qy: { type?: string; status?: string; q?: string; archived?: string; sort?: string; sprint_id?: string },
 ) {
+  const { projectVisibilityExistsSql } = await import("./authz");
   const params: unknown[] = [actor.workspaceId];
   const p = (v: unknown) => (params.push(v), `$${params.length}`);
   const where = ["p.workspace_id=$1", "p.deleted_at is null"];
   if (actor.role !== "super_admin") {
-    where.push(`exists (select 1 from project_members pm where pm.project_id=p.id and pm.member_id=${p(actor.id)})`);
+    where.push(projectVisibilityExistsSql(p(actor.id)));
   }
   const archived = qy.archived || "exclude";
   if (archived === "exclude") where.push("p.archived_at is null");
@@ -386,15 +526,15 @@ export async function listProjects(
            from projects where workspace_id=$1 and deleted_at is null and archived_at is null`
       : `select count(*) filter (where type='internal_software')::int as software, count(*) filter (where type='automation')::int as automation, count(*)::int as total
            from projects p where workspace_id=$1 and deleted_at is null and archived_at is null
-             and exists (select 1 from project_members pm where pm.project_id=p.id and pm.member_id=$2)`,
+             and ${projectVisibilityExistsSql("$2")}`,
     actor.role === "super_admin" ? [actor.workspaceId] : [actor.workspaceId, actor.id],
   );
   return { items: rows, counts };
 }
 
 export async function getProject(db: Db, actor: Actor, id: string) {
-  const { isProjectMember } = await import("./authz");
-  if (!(await isProjectMember(db, actor, id))) throw notFound("Project");
+  const { canViewProject } = await import("./authz");
+  if (!(await canViewProject(db, actor, id))) throw notFound("Project");
   const p = await maybeOne(db, `select ${PROJECT_SELECT}, p.context, p.context_links, p.deleted_at ${PROJECT_FROM} where p.id=$1 and p.workspace_id=$2`, [id, actor.workspaceId]);
   if (!p) throw notFound("Project");
   const milestones = await q(

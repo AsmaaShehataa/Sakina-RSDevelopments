@@ -1,14 +1,73 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Calendar, Check, ExternalLink, Paperclip, Plus, Send, X } from "lucide-react";
-import { ApiError, get, invalidateAll, newKey, patch, post, upload, useApi } from "@/lib/client/api";
+import { Calendar, Paperclip, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { ApiError, del, get, invalidateAll, newKey, patch, post, upload, useApi } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
 import { fmtBytes, fmtDate, fmtTime, isOverdueDate } from "@/lib/shared/format";
-import { EVENT_TYPES, PRIORITIES, SUBTASK_STATUSES, type EventType, type Priority, type Stage, type SubtaskStatus } from "@/lib/shared/constants";
+import {
+  BOARD_STAGES,
+  EVENT_TYPES,
+  PRIORITIES,
+  type EventType,
+  type Priority,
+  type Stage,
+} from "@/lib/shared/constants";
 import { useConfirm, useSession, useToast } from "./providers";
 import { useCrumbSetter } from "./shell";
-import { Avatar, Chip, Empty, ErrorState, Field, Modal, PriorityChip, Spinner, StageMenu, Tabs } from "./ui";
+import { Avatar, Chip, Empty, ErrorState, Field, Modal, Spinner, StageMenu, Tabs } from "./ui";
+import { WhiteboardTab } from "./task-whiteboard";
+import { NotesTab } from "./task-notes";
+
+function urgencyLevel(p: number): Priority {
+  return p >= 5 ? 5 : p <= 1 ? 1 : 3;
+}
+
+function UrgencyDotsView({ value, label }: { value: number; label: string }) {
+  const level = urgencyLevel(value);
+  const dots = level === 5 ? 3 : level === 3 ? 2 : 1;
+  const tone = level === 5 ? "high" : level === 3 ? "medium" : "low";
+  return (
+    <span className={`sp-urgency tone-${tone}`} title={label} aria-label={label}>
+      {Array.from({ length: dots }, (_, i) => (
+        <span key={i} className="sp-urgency-dot" />
+      ))}
+    </span>
+  );
+}
+
+function estimateClock(minutes: number | null | undefined) {
+  if (minutes == null || minutes <= 0) return "";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function parseEstimateInput(raw: string): number | null {
+  const s = raw.trim().toLowerCase();
+  if (!s || s === "—" || s === "-") return null;
+  const clock = /^(\d{1,3}):(\d{2})\b/.exec(s);
+  if (clock) {
+    const h = Number(clock[1]);
+    const m = Number(clock[2]);
+    if (!Number.isFinite(h) || !Number.isFinite(m) || m >= 60 || h < 0 || m < 0) return null;
+    return h * 60 + m;
+  }
+  const hours = /^(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)?$/.exec(s.replace(/\s+/g, " "));
+  if (hours && !/min/.test(s)) {
+    const n = Number(hours[1]);
+    if (!Number.isFinite(n) || n < 0) return null;
+    if (!hours[2] && n > 24 && Number.isInteger(n)) return Math.round(n);
+    return Math.round(n * 60);
+  }
+  const mins = /^(\d+)\s*(m|min|mins|minute|minutes)$/.exec(s.replace(/\s+/g, " "));
+  if (mins) {
+    const n = Number(mins[1]);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return Math.round(n);
+  }
+  return null;
+}
 
 /** Set ?task= (and optional ?comment=) on the current URL so TaskPanelHost opens. */
 export function openTask(router: { push: (href: string, opts?: { scroll?: boolean }) => void }, key: string, comment?: string) {
@@ -25,7 +84,7 @@ export function useOpenTask() {
   return useCallback((key: string, comment?: string) => openTask(router, key, comment), [router]);
 }
 
-type TabId = "overview" | "comments" | "files" | "meetings" | "activity";
+type TabId = "overview" | "notes" | "comments" | "files" | "whiteboard" | "meetings" | "activity";
 
 function friendlyReadyIssue(t: (k: string, vars?: Record<string, string | number>) => string, issue: { code: string; message: string }) {
   const key = `task.ready_issue.${issue.code}`;
@@ -50,7 +109,9 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const tabFromUrl = (["overview", "comments", "files", "meetings", "activity"] as const).includes(initialTab as TabId)
+  const tabFromUrl = (["overview", "notes", "comments", "files", "whiteboard", "meetings", "activity"] as const).includes(
+    initialTab as TabId,
+  )
     ? (initialTab as TabId)
     : null;
   const [tab, setTab] = useState<TabId>(focusComment ? "comments" : tabFromUrl ?? "overview");
@@ -63,15 +124,26 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
     blockers: any[];
     readiness: { ready: boolean; issues: { code: string; message: string }[] };
     can_edit_planning?: boolean;
+    can_edit_as_assignee?: boolean;
+    can_edit_notes?: boolean;
     crumbs: {
-      project_id: string;
-      project_name: string;
+      project_id: string | null;
+      project_name: string | null;
       sprint_id?: string | null;
       sprint_name?: string | null;
-      milestone_id: string;
-      milestone_title: string;
+      milestone_id: string | null;
+      milestone_title: string | null;
     };
   }>(`/tasks/${encodeURIComponent(taskKey)}`);
+  const [headerEditing, setHeaderEditing] = useState(false);
+  const [headerBusy, setHeaderBusy] = useState(false);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftAssignee, setDraftAssignee] = useState("");
+  const [draftCollabs, setDraftCollabs] = useState<string[]>([]);
+  const [draftUrgency, setDraftUrgency] = useState<Priority>(3);
+  const [draftDue, setDraftDue] = useState("");
+  const [draftEstimate, setDraftEstimate] = useState("");
+  const [partyOpts, setPartyOpts] = useState<{ id: string; display_name: string }[]>([]);
 
   const close = () => {
     const p = new URLSearchParams(searchParams.toString());
@@ -89,14 +161,34 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, searchParams]);
 
+  // Keep the page behind still while the task panel scrolls on its own.
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPadding = body.style.paddingRight;
+    const scrollbarGap = window.innerWidth - html.clientWidth;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    if (scrollbarGap > 0) body.style.paddingRight = `${scrollbarGap}px`;
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.paddingRight = prevBodyPadding;
+    };
+  }, []);
+
   useEffect(() => {
     if (!data?.task || !data.crumbs) return;
     const c = data.crumbs;
+    const projectLabel = c.project_name || t("projects.title");
+    const projectHref = c.project_id ? `/projects/${c.project_id}` : "/projects";
     setCrumbs([
       { label: t("sprints.title"), href: "/sprints" },
       ...(c.sprint_id ? [{ label: c.sprint_name || t("sprints.title"), href: `/sprints/${c.sprint_id}` }] : []),
       { label: t("projects.title"), href: "/projects" },
-      { label: c.project_name, href: `/projects/${c.project_id}` },
+      { label: projectLabel, href: projectHref },
       { label: data.task.title || data.task.key },
     ]);
     return () => {
@@ -104,7 +196,7 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
         { label: t("sprints.title"), href: "/sprints" },
         ...(c.sprint_id ? [{ label: c.sprint_name || t("sprints.title"), href: `/sprints/${c.sprint_id}` }] : []),
         { label: t("projects.title"), href: "/projects" },
-        { label: c.project_name, href: `/projects/${c.project_id}` },
+        { label: projectLabel, href: projectHref },
       ]);
     };
   }, [data?.task?.id, data?.task?.title, data?.crumbs, setCrumbs, t]);
@@ -123,17 +215,149 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
     }
   };
 
+  const isAssignee = !!data?.task?.assignee_id && data.task.assignee_id === session?.me.id;
+  const canEditHeader = !!data?.can_edit_as_assignee || isAssignee;
+
+  useEffect(() => {
+    setHeaderEditing(false);
+    setHeaderBusy(false);
+  }, [taskKey]);
+
+  useEffect(() => {
+    const task = data?.task;
+    if (!task || headerEditing) return;
+    setDraftTitle(task.title ?? "");
+    setDraftAssignee(task.assignee_id ?? "");
+    setDraftCollabs((task.collaborators ?? []).map((c: { id: string }) => c.id));
+    setDraftUrgency(urgencyLevel(Number(task.priority ?? 3)));
+    setDraftDue(task.due_date ? String(task.due_date).slice(0, 10) : "");
+    setDraftEstimate(estimateClock(task.estimate_minutes));
+  }, [data?.task, headerEditing]);
+
+  useEffect(() => {
+    const fromSession = (session?.members ?? [])
+      .filter((m) => m.state !== "inactive")
+      .map((m) => ({ id: m.id, display_name: m.display_name }));
+    const projectId = data?.task?.project_id as string | null | undefined;
+    if (!projectId) {
+      setPartyOpts(fromSession.sort((a, b) => a.display_name.localeCompare(b.display_name)));
+      return;
+    }
+    let cancelled = false;
+    get<{ project: { department_id?: string | null } }>(`/projects/${projectId}`)
+      .then((r) => {
+        const deptId = r.project?.department_id;
+        if (!deptId) return [] as { id: string; display_name: string }[];
+        return get<{ items: { id: string; display_name: string; state?: string }[] }>(
+          `/departments/members?ids=${encodeURIComponent(deptId)}`,
+        ).then((m) =>
+          m.items.filter((x) => x.state !== "inactive").map((x) => ({ id: x.id, display_name: x.display_name })),
+        );
+      })
+      .then((deptMembers) => {
+        if (cancelled) return;
+        const map = new Map<string, { id: string; display_name: string }>();
+        for (const m of [...fromSession, ...(deptMembers ?? [])]) map.set(m.id, m);
+        setPartyOpts([...map.values()].sort((a, b) => a.display_name.localeCompare(b.display_name)));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPartyOpts(fromSession.sort((a, b) => a.display_name.localeCompare(b.display_name)));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.members, data?.task?.project_id]);
+
+  const startHeaderEdit = (opts?: { toggleCollaboratorId?: string }) => {
+    if (!canEditHeader || !data?.task) return;
+    const task = data.task;
+    setDraftTitle(task.title ?? "");
+    setDraftAssignee(task.assignee_id ?? "");
+    const currentCollabs: string[] = ((task.collaborators ?? []) as { id: string }[]).map((c) => c.id);
+    const toggleId = opts?.toggleCollaboratorId;
+    setDraftCollabs(
+      toggleId && toggleId !== task.assignee_id
+        ? currentCollabs.includes(toggleId)
+          ? currentCollabs.filter((id: string) => id !== toggleId)
+          : [...currentCollabs, toggleId]
+        : currentCollabs,
+    );
+    setDraftUrgency(urgencyLevel(Number(task.priority ?? 3)));
+    setDraftDue(task.due_date ? String(task.due_date).slice(0, 10) : "");
+    setDraftEstimate(estimateClock(task.estimate_minutes));
+    setHeaderEditing(true);
+  };
+
+  const saveHeader = async () => {
+    if (!data?.task || !canEditHeader) return;
+    const task = data.task;
+    const title = draftTitle.trim();
+    if (!title) {
+      toast(t("task.title_required"), "error");
+      return;
+    }
+    const estimateRaw = draftEstimate.trim();
+    let estimate_minutes: number | null = null;
+    if (estimateRaw) {
+      const parsed = parseEstimateInput(estimateRaw);
+      if (parsed == null) {
+        toast(t("sprint_board.estimate_hint"), "error");
+        return;
+      }
+      estimate_minutes = parsed;
+    }
+    setHeaderBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        expected_version: task.version,
+        title,
+        assignee_id: draftAssignee || null,
+        collaborator_ids: draftCollabs.filter((id) => id && id !== draftAssignee),
+        priority: draftUrgency,
+        due_date: draftDue || null,
+        estimate_minutes,
+      };
+      await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
+        patch(`/tasks/${task.id}`, { ...body, confirm_reopen }),
+      );
+      toast(t("common.saved"), "success");
+      setHeaderEditing(false);
+      refresh();
+      invalidateAll();
+    } catch (e) {
+      error(e);
+    } finally {
+      setHeaderBusy(false);
+    }
+  };
+
   const changeStage = async (to: Stage) => {
     if (!data?.task || to === data.task.stage) return;
+    if (!canEditHeader) {
+      toast(t("sprint_board.status_assignee_only"), "error");
+      return;
+    }
     setStageBusy(true);
     try {
-      await post(`/tasks/${data.task.id}/stage`, { to, expected_version: data.task.version }, newKey());
+      const body: Record<string, unknown> = { to, expected_version: data.task.version };
+      if (data.task.stage === "successfully_done") {
+        body.note = t("sprint_board.stage.reopen_note");
+      }
+      await post(`/tasks/${data.task.id}/stage`, body, newKey());
       toast(t("task.stage_updated"), "success");
       refresh();
       invalidateAll();
     } catch (e) {
       const err = e as ApiError;
-      if (err.code === "owner_only_stage" || err.code === "owner_only") toast(err.message || t("stage.owner_only"), "error");
+      if (
+        err.code === "owner_only_stage" ||
+        err.code === "owner_only" ||
+        err.code === "assignee_only_status" ||
+        err.code === "assignee_required_for_status"
+      )
+        toast(err.message || t("sprint_board.status_assignee_only"), "error");
       else if (err.code === "not_ready_for_review") {
         const issues = (err.details?.issues as { code: string; message: string }[] | undefined) ?? data?.readiness?.issues ?? [];
         setReadyGaps(issues);
@@ -147,6 +371,18 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
   const role = session?.me.role ?? "employee";
   const tz = session?.workspace.timezone ?? "Africa/Cairo";
   const task = data?.task;
+  const roster = partyOpts.length
+    ? partyOpts
+    : (session?.members ?? [])
+        .filter((m) => m.state !== "inactive")
+        .map((m) => ({ id: m.id, display_name: m.display_name }))
+        .sort((a, b) => a.display_name.localeCompare(b.display_name));
+  const boardStageLabels: Partial<Record<Stage, string>> = {
+    todo: t("sprint_board.stage.todo"),
+    in_progress: t("sprint_board.stage.in_progress"),
+    successfully_done: t("sprint_board.stage.completed"),
+  };
+  const overdue = task ? isOverdueDate(task.due_date, task.stage, tz) : false;
 
   return (
     <>
@@ -174,28 +410,357 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
       </Modal>
       <aside className="side-panel" role="dialog" aria-modal="true" aria-label={task?.title ?? t("task.panel")}>
         <div className="sp-head">
-          <div className="grow" style={{ minWidth: 0 }}>
+          <div className="grow sp-head-main" style={{ minWidth: 0 }}>
             {task && (
               <>
-                <div className="row gap8" style={{ marginBottom: 4 }}>
-                  <span className="mono muted">{task.key}</span>
-                  {task.priority && <PriorityChip priority={task.priority} compact />}
-                  {task.overdue && <span className="chip red">{t("task.overdue")}</span>}
+                <div className="sp-head-top">
+                  <div className="row gap8" style={{ minWidth: 0, flexWrap: "wrap" }}>
+                    {(data?.crumbs?.project_name || task.project_name) && (
+                      <span className="sp-task-ref" title={task.key}>
+                        {t("task.ref", {
+                          project: data?.crumbs?.project_name || task.project_name,
+                        })}
+                      </span>
+                    )}
+                    <UrgencyDotsView
+                      value={headerEditing ? draftUrgency : Number(task.priority ?? 3)}
+                      label={t(`urgency.${urgencyLevel(headerEditing ? draftUrgency : Number(task.priority ?? 3))}`)}
+                    />
+                    {overdue && <span className="chip red">{t("task.overdue")}</span>}
+                  </div>
+                  <div className="sp-head-actions">
+                    {canEditHeader && !headerEditing && (
+                      <button type="button" className="btn" onClick={() => startHeaderEdit()}>
+                        <Pencil size={13} /> {t("common.edit")}
+                      </button>
+                    )}
+                    {headerEditing && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={headerBusy}
+                          onClick={() => setHeaderEditing(false)}
+                        >
+                          {t("common.cancel")}
+                        </button>
+                        <button type="button" className="btn primary" disabled={headerBusy} onClick={() => void saveHeader()}>
+                          {headerBusy ? <Spinner size={13} /> : t("common.save")}
+                        </button>
+                      </>
+                    )}
+                    {canEditHeader ? (
+                      <StageMenu
+                        stage={task.stage as Stage}
+                        role={role}
+                        onSelect={changeStage}
+                        pending={stageBusy}
+                        compact
+                        fixed
+                        freeMove
+                        stages={BOARD_STAGES}
+                        labels={boardStageLabels}
+                      />
+                    ) : (
+                      <span
+                        className={`stage-btn ${
+                          task.stage === "successfully_done" ? "green" : task.stage === "todo" ? "gray" : "amber"
+                        } compact`}
+                        title={t("sprint_board.status_assignee_only")}
+                      >
+                        {boardStageLabels[
+                          task.stage === "successfully_done"
+                            ? "successfully_done"
+                            : task.stage === "todo"
+                              ? "todo"
+                              : "in_progress"
+                        ] ?? t(`stage.${task.stage}`)}
+                      </span>
+                    )}
+                    <button className="icon-btn" onClick={close} aria-label={t("common.close")}>
+                      <X size={16} />
+                    </button>
+                  </div>
                 </div>
-                <h2 className="sp-title">{task.title}</h2>
-                <div className="muted tiny ellipsis">
-                  {data.crumbs?.project_name} · {data.crumbs?.milestone_title}
+
+                {headerEditing ? (
+                  <div className="sp-title-row">
+                    <span className="sp-title-prefix">{t("task.name_label")}</span>
+                    <input
+                      className="sp-title-input"
+                      value={draftTitle}
+                      onChange={(e) => setDraftTitle(e.target.value)}
+                      maxLength={160}
+                      disabled={headerBusy}
+                      aria-label={t("task.title")}
+                    />
+                  </div>
+                ) : (
+                  <h2 className="sp-title">
+                    <span className="sp-title-prefix">{t("task.name_label")}</span>
+                    {task.title}
+                  </h2>
+                )}
+
+                <div className={`tp-props sp-props${headerEditing ? " tp-props-editable" : " tp-props-readonly"}`}>
+                  <div className="tp-prop">
+                    <span className="tp-prop-label">{t("task.assignee")}</span>
+                    <div className="tp-prop-value">
+                      {headerEditing ? (
+                        <select
+                          className="tp-prop-control"
+                          value={draftAssignee}
+                          disabled={headerBusy}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            setDraftAssignee(next);
+                            setDraftCollabs((prev) => prev.filter((id) => id !== next));
+                          }}
+                        >
+                          <option value="">{t("task.unassigned")}</option>
+                          {roster.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.display_name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : task.assignee_name ? (
+                        <>
+                          <Avatar name={task.assignee_name} size={22} />
+                          <span>
+                            {task.assignee_name}
+                            {task.assignee_role ? <span className="muted"> · {t(`role.${task.assignee_role}`)}</span> : null}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="muted">{t("task.unassigned")}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="tp-prop">
+                    <span className="tp-prop-label">{t("task.assigned_by")}</span>
+                    <div className="tp-prop-value">
+                      {task.assigned_by_name ? (
+                        <>
+                          <Avatar name={task.assigned_by_name} size={22} />
+                          <span>
+                            {task.assigned_by_name}
+                            {task.assigned_by_role ? (
+                              <span className="muted"> · {t(`role.${task.assigned_by_role}`)}</span>
+                            ) : null}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="tp-prop">
+                    <span className="tp-prop-label">{t("task.collaborators")}</span>
+                    <div className="tp-prop-value tp-prop-collab">
+                      {headerEditing ? (
+                        <>
+                          {draftCollabs.length ? (
+                            <div className="sp-collab-chips">
+                              {draftCollabs.map((id) => {
+                                const name = roster.find((m) => m.id === id)?.display_name ?? id;
+                                return (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    className="sp-meta-chip is-removable"
+                                    disabled={headerBusy}
+                                    onClick={() => setDraftCollabs((prev) => prev.filter((x) => x !== id))}
+                                    aria-label={t("common.delete")}
+                                  >
+                                    <Avatar name={name} size={18} />
+                                    {name}
+                                    <X size={12} />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : null}
+                          <select
+                            className="tp-prop-control"
+                            value=""
+                            disabled={headerBusy}
+                            aria-label={t("task.collaborators")}
+                            onChange={(e) => {
+                              const id = e.target.value;
+                              if (!id || id === draftAssignee) return;
+                              setDraftCollabs((prev) =>
+                                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+                              );
+                            }}
+                          >
+                            <option value="">
+                              {draftCollabs.length ? t("task.collaborators_edit") : t("task.add_collaborator")}
+                            </option>
+                            {roster
+                              .filter((m) => m.id !== draftAssignee)
+                              .map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {draftCollabs.includes(m.id) ? "✓ " : ""}
+                                  {m.display_name}
+                                </option>
+                              ))}
+                          </select>
+                        </>
+                      ) : canEditHeader ? (
+                        <div className="sp-collab-edit">
+                          {(task.collaborators ?? []).length ? (
+                            <div className="sp-collab-chips">
+                              {(task.collaborators as { id: string; display_name: string }[]).map((c) => (
+                                <span key={c.id} className="sp-meta-chip">
+                                  <Avatar name={c.display_name} size={18} />
+                                  {c.display_name}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                          <select
+                            className="tp-prop-control"
+                            value=""
+                            aria-label={t("task.collaborators")}
+                            onChange={(e) => {
+                              const id = e.target.value;
+                              if (!id || id === task.assignee_id) return;
+                              startHeaderEdit({ toggleCollaboratorId: id });
+                            }}
+                          >
+                            <option value="">
+                              {(task.collaborators ?? []).length
+                                ? t("task.collaborators_edit")
+                                : t("task.add_collaborator")}
+                            </option>
+                            {roster
+                              .filter((m) => m.id !== task.assignee_id)
+                              .map((m) => {
+                                const selected = (task.collaborators ?? []).some(
+                                  (c: { id: string }) => c.id === m.id,
+                                );
+                                return (
+                                  <option key={m.id} value={m.id}>
+                                    {selected ? "✓ " : ""}
+                                    {m.display_name}
+                                  </option>
+                                );
+                              })}
+                          </select>
+                        </div>
+                      ) : (task.collaborators ?? []).length ? (
+                        (task.collaborators as { id: string; display_name: string }[]).map((c) => (
+                          <span key={c.id} className="sp-meta-chip">
+                            <Avatar name={c.display_name} size={18} />
+                            {c.display_name}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="tp-prop">
+                    <span className="tp-prop-label">{t("task.urgency")}</span>
+                    <div className="tp-prop-value">
+                      {headerEditing ? (
+                        <select
+                          className="tp-prop-control"
+                          value={draftUrgency}
+                          disabled={headerBusy}
+                          onChange={(e) => setDraftUrgency(Number(e.target.value) as Priority)}
+                        >
+                          {PRIORITIES.map((p) => (
+                            <option key={p} value={p}>
+                              {t(`urgency.${p}`)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <>
+                          <UrgencyDotsView
+                            value={Number(task.priority ?? 3)}
+                            label={t(`urgency.${urgencyLevel(Number(task.priority ?? 3))}`)}
+                          />
+                          <span>{t(`urgency.${urgencyLevel(Number(task.priority ?? 3))}`)}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="tp-prop">
+                    <span className="tp-prop-label">{t("task.due")}</span>
+                    <div className={`tp-prop-value${overdue && !headerEditing ? " is-overdue" : ""}`}>
+                      {headerEditing ? (
+                        <input
+                          className="tp-prop-control"
+                          type="date"
+                          value={draftDue}
+                          disabled={headerBusy}
+                          onChange={(e) => setDraftDue(e.target.value)}
+                        />
+                      ) : task.due_date ? (
+                        fmtDate(task.due_date)
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="tp-prop">
+                    <span className="tp-prop-label">{t("task.estimated_time")}</span>
+                    <div className="tp-prop-value">
+                      {headerEditing ? (
+                        <input
+                          className="tp-prop-control"
+                          value={draftEstimate}
+                          placeholder={t("sprint_board.estimate_hint")}
+                          disabled={headerBusy}
+                          onChange={(e) => setDraftEstimate(e.target.value)}
+                          aria-label={t("task.estimated_time")}
+                        />
+                      ) : canEditHeader ? (
+                        <button
+                          type="button"
+                          className="tp-prop-inline-edit"
+                          onClick={() => startHeaderEdit()}
+                          aria-label={t("task.estimated_time")}
+                        >
+                          {task.estimate_minutes ? estimateClock(task.estimate_minutes) : <span className="muted">—</span>}
+                        </button>
+                      ) : task.estimate_minutes ? (
+                        estimateClock(task.estimate_minutes)
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="tp-prop">
+                    <span className="tp-prop-label">{t("task.project")}</span>
+                    <div className="tp-prop-value ellipsis" title={data.crumbs?.project_name ?? undefined}>
+                      {data.crumbs?.project_name || task.project_name || <span className="muted">—</span>}
+                    </div>
+                  </div>
+
+                  <div className="tp-prop">
+                    <span className="tp-prop-label">{t("task.sprint")}</span>
+                    <div
+                      className="tp-prop-value ellipsis"
+                      title={data.crumbs?.sprint_name ?? task.sprint_name ?? undefined}
+                    >
+                      {data.crumbs?.sprint_name || task.sprint_name || <span className="muted">—</span>}
+                    </div>
+                  </div>
                 </div>
               </>
             )}
             {!task && loading && <Spinner />}
           </div>
-          {task && (
-            <StageMenu stage={task.stage as Stage} role={role} onSelect={changeStage} pending={stageBusy} compact />
-          )}
-          <button className="icon-btn" onClick={close} aria-label={t("common.close")}>
-            <X size={16} />
-          </button>
         </div>
 
         <div className="sp-tabs">
@@ -205,15 +770,17 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
             onChange={setTab}
             tabs={[
               { id: "overview", label: t("task.overview") },
+              { id: "notes", label: t("task.notes") },
               { id: "comments", label: t("task.comments") },
               { id: "files", label: t("task.files") },
+              { id: "whiteboard", label: t("task.whiteboard") },
               { id: "meetings", label: t("task.meetings") },
               { id: "activity", label: t("task.activity") },
             ]}
           />
         </div>
 
-        <div className="sp-body">
+        <div className={`sp-body${tab === "whiteboard" || tab === "notes" ? " sp-body-whiteboard" : ""}`}>
           {loadErr && <ErrorState message={loadErr.message} onRetry={refresh} />}
           {loading && !data && (
             <div className="center-fill">
@@ -223,17 +790,24 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
           {task && tab === "overview" && (
             <OverviewTab
               task={task}
-              checks={data.checks}
-              blockers={data.blockers}
-              links={data.links}
-              canEditPlanning={!!data.can_edit_planning}
-              tz={tz}
-              lang={lang}
               onRefresh={() => {
                 refresh();
                 invalidateAll();
               }}
               withReopen={withReopen}
+            />
+          )}
+          {task && tab === "notes" && (
+            <NotesTab
+              taskId={task.id}
+              version={task.version}
+              notesDoc={task.notes_doc}
+              canEdit={!!data.can_edit_notes}
+              withReopen={withReopen}
+              onSaved={() => {
+                refresh();
+                invalidateAll();
+              }}
             />
           )}
           {task && tab === "comments" && <CommentsTab taskId={task.id} taskKey={task.key} focusId={focusComment} tz={tz} lang={lang} />}
@@ -249,6 +823,7 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
               }}
             />
           )}
+          {task && tab === "whiteboard" && <WhiteboardTab taskId={task.id} />}
           {task && tab === "meetings" && (
             <MeetingsTab taskId={task.id} projectId={task.project_id} tz={tz} lang={lang} />
           )}
@@ -261,102 +836,64 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
 
 function OverviewTab({
   task,
-  checks,
-  blockers,
-  links,
-  canEditPlanning,
-  tz,
-  lang,
   withReopen,
   onRefresh,
 }: {
   task: any;
-  checks: any[];
-  blockers: any[];
-  links: any[];
-  canEditPlanning: boolean;
-  tz: string;
-  lang: "en" | "ar";
   withReopen: <T>(msg: string, run: (c: boolean) => Promise<T>) => Promise<T | null>;
   onRefresh: () => void;
 }) {
   const { t } = useT();
   const { error, toast } = useToast();
+  const confirm = useConfirm();
+  const router = useRouter();
   const [subTitle, setSubTitle] = useState("");
-  const [linkUrl, setLinkUrl] = useState("");
-  const [linkBusy, setLinkBusy] = useState(false);
-  const [planBusy, setPlanBusy] = useState(false);
-  const [expectedDraft, setExpectedDraft] = useState(task.expected_result ?? "");
-  const [checkDraft, setCheckDraft] = useState("");
-  const [assigneeOpts, setAssigneeOpts] = useState<{ id: string; display_name: string; role?: string | null }[]>([]);
-  const [runState, setRunState] = useState<
-    Record<string, { probing?: boolean; probed?: boolean; ok?: boolean; status?: number; error?: string }>
-  >({});
-  const overdue = isOverdueDate(task.due_date, task.stage, tz);
+  const [descDraft, setDescDraft] = useState(task.description ?? "");
+  const [descBusy, setDescBusy] = useState(false);
+  const [editingChildId, setEditingChildId] = useState<string | null>(null);
+  const [editingChildTitle, setEditingChildTitle] = useState("");
+  const [childBusyId, setChildBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    setExpectedDraft(task.expected_result ?? "");
-  }, [task.id, task.expected_result, task.version]);
+    setDescDraft(task.description ?? "");
+  }, [task.id, task.description, task.version]);
 
-  useEffect(() => {
-    if (!canEditPlanning || !task.project_id) {
-      setAssigneeOpts([]);
-      return;
-    }
-    let cancelled = false;
-    get<{ project: { department_id?: string | null } }>(`/projects/${task.project_id}`)
-      .then((r) => {
-        const deptId = r.project?.department_id;
-        if (!deptId) {
-          if (!cancelled) setAssigneeOpts([]);
-          return;
-        }
-        return get<{ items: { id: string; display_name: string; state?: string }[] }>(
-          `/departments/members?ids=${encodeURIComponent(deptId)}`,
-        ).then((m) => {
-          if (!cancelled) {
-            setAssigneeOpts(m.items.filter((x) => x.state !== "inactive").map((x) => ({ id: x.id, display_name: x.display_name })));
-          }
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setAssigneeOpts([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canEditPlanning, task.project_id]);
-
-  const savePlanning = async (patchBody: Record<string, unknown>) => {
-    setPlanBusy(true);
+  const saveDescription = async () => {
+    const next = descDraft.trim();
+    if (next === (task.description ?? "").trim()) return;
+    setDescBusy(true);
     try {
       await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
-        patch(`/tasks/${task.id}`, { expected_version: task.version, ...patchBody, confirm_reopen }),
+        patch(`/tasks/${task.id}`, { expected_version: task.version, description: next, confirm_reopen }),
       );
       toast(t("common.saved"), "success");
       onRefresh();
     } catch (e) {
       error(e);
     } finally {
-      setPlanBusy(false);
+      setDescBusy(false);
     }
   };
-  const verifyLinks = links.filter((l) => l.kind === "review" || !l.kind);
-  const primaryLink = verifyLinks[0] ?? links[0] ?? null;
-  const lastUpdatedAt = [task.updated_at, ...checks.map((c) => c.tested_at), ...checks.map((c) => c.updated_at)]
-    .filter(Boolean)
-    .map((v) => new Date(v as string).getTime())
-    .filter((n) => !Number.isNaN(n))
-    .sort((a, b) => b - a)[0];
-  const lastUpdatedIso = lastUpdatedAt ? new Date(lastUpdatedAt).toISOString() : task.updated_at;
+
+  const childTasks: any[] = task.child_tasks ?? [];
 
   const addSub = async (e: FormEvent) => {
     e.preventDefault();
     if (!subTitle.trim()) return;
     try {
-      await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
-        post(`/tasks/${task.id}/subtasks`, { title: subTitle.trim(), confirm_reopen }, newKey()),
-      );
+      const body: Record<string, unknown> = {
+        title: subTitle.trim(),
+        parent_task_id: task.id,
+        priority: task.priority ?? 3,
+        assignee_id: task.assignee_id ?? null,
+      };
+      if (task.project_id) body.project_id = task.project_id;
+      else {
+        const sid = task.sprint_id || task.effective_sprint_id;
+        if (!sid) throw new ApiError(400, "validation", t("sprint_board.from_project_hint"));
+        body.sprint_id = sid;
+      }
+      await post("/tasks", body, newKey());
       setSubTitle("");
       onRefresh();
     } catch (err) {
@@ -364,234 +901,145 @@ function OverviewTab({
     }
   };
 
-  const patchSub = async (s: any, patchBody: Record<string, unknown>) => {
+  const startEditChild = (c: { id: string; title: string }) => {
+    setEditingChildId(c.id);
+    setEditingChildTitle(c.title);
+  };
+
+  const saveChildTitle = async (c: { id: string; version: number; title: string }) => {
+    const next = editingChildTitle.trim();
+    if (!next || next === c.title) {
+      setEditingChildId(null);
+      return;
+    }
+    setChildBusyId(c.id);
     try {
       await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
-        patch(`/subtasks/${s.id}`, { expected_version: s.version, ...patchBody, confirm_reopen }),
+        patch(`/tasks/${c.id}`, { expected_version: c.version, title: next, confirm_reopen }),
       );
-      onRefresh();
-    } catch (e) {
-      error(e);
-    }
-  };
-
-  const verifyExpected = async () => {
-    try {
-      await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
-        post(`/tasks/${task.id}/verify-expected`, { confirm_reopen }, newKey()),
-      );
-      toast(t("task.verified"), "success");
-      onRefresh();
-    } catch (e) {
-      error(e);
-    }
-  };
-
-  const setCheck = async (c: any, status: string, evidence_note?: string) => {
-    try {
-      await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
-        post(
-          `/checks/${c.id}/result`,
-          { expected_version: c.version, status, confirm_reopen, evidence_note },
-          newKey(),
-        ),
-      );
-      setRunState((s) => {
-        const next = { ...s };
-        delete next[c.id];
-        return next;
-      });
-      onRefresh();
-    } catch (e) {
-      error(e);
-    }
-  };
-
-  const linkDisplay = (l: { label?: string | null; url: string }) => {
-    const label = (l.label ?? "").trim();
-    if (label && label !== t("task.verify_link_label") && label.toLowerCase() !== "verification") return label;
-    try {
-      return new URL(l.url).hostname.replace(/^www\./, "") || l.url;
-    } catch {
-      return l.url;
-    }
-  };
-
-  const addVerifyLink = async (e: FormEvent) => {
-    e.preventDefault();
-    const url = linkUrl.trim();
-    if (!url) return;
-    setLinkBusy(true);
-    try {
-      let label = t("task.verify_link_label");
-      try {
-        label = new URL(url).hostname.replace(/^www\./, "") || label;
-      } catch {
-        /* keep default */
-      }
-      await post(`/tasks/${task.id}/links`, { label, url, kind: "review" }, newKey());
-      setLinkUrl("");
-      toast(t("task.verify_link_added"), "success");
+      setEditingChildId(null);
+      toast(t("common.saved"), "success");
       onRefresh();
     } catch (err) {
       error(err);
     } finally {
-      setLinkBusy(false);
+      setChildBusyId(null);
     }
   };
 
-  const runCheck = async (c: any) => {
-    if (!primaryLink?.url) {
-      toast(t("task.verify_link_needed"), "error");
-      return;
-    }
-    window.open(primaryLink.url, "_blank", "noopener,noreferrer");
-    setRunState((s) => ({ ...s, [c.id]: { probing: true } }));
+  const deleteChild = async (c: { id: string; title: string }) => {
+    const ok = await confirm({
+      title: t("common.delete"),
+      message: t("task.delete_subtask_confirm", { name: c.title }),
+      confirmLabel: t("common.delete"),
+      danger: true,
+    });
+    if (!ok) return;
+    setChildBusyId(c.id);
     try {
-      const r = await post<{ ok: boolean; status: number; error?: string }>(
-        `/tasks/${task.id}/probe-link`,
-        primaryLink.id ? { link_id: primaryLink.id } : { url: primaryLink.url },
-      );
-      setRunState((s) => ({
-        ...s,
-        [c.id]: { probing: false, probed: true, ok: r.ok, status: r.status, error: r.error },
-      }));
-      if (!r.ok) toast(t("task.verify_unreachable"), "error");
-      else toast(t("task.verify_reachable"), "success");
-    } catch (err) {
-      setRunState((s) => ({ ...s, [c.id]: { probing: false, probed: true, ok: false, error: "network" } }));
-      error(err);
-    }
-  };
-
-  const saveExpected = async () => {
-    const next = expectedDraft.trim();
-    if (next === (task.expected_result ?? "").trim()) return;
-    await savePlanning({ expected_result: next });
-  };
-
-  const addCheck = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!checkDraft.trim()) return;
-    try {
-      await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
-        post(`/tasks/${task.id}/checks`, { condition: checkDraft.trim(), confirm_reopen }, newKey()),
-      );
-      setCheckDraft("");
+      await del(`/tasks/${c.id}?confirm=1`);
+      if (editingChildId === c.id) setEditingChildId(null);
+      toast(t("task.subtask_deleted"), "success");
       onRefresh();
     } catch (err) {
       error(err);
+    } finally {
+      setChildBusyId(null);
     }
   };
 
   return (
     <div className="tp-overview">
-      <div className={`tp-props${canEditPlanning ? " tp-props-editable" : " tp-props-readonly"}`}>
-        <div className="tp-prop">
-          <span className="tp-prop-label">{t("task.assignee")}</span>
-          <div className="tp-prop-value">
-            {canEditPlanning ? (
-              <select
-                className="tp-prop-control"
-                value={task.assignee_id ?? ""}
-                disabled={planBusy}
-                onChange={(e) => savePlanning({ assignee_id: e.target.value || null })}
-              >
-                <option value="">{t("task.unassigned")}</option>
-                {assigneeOpts.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.role ? `${m.display_name} · ${t(`role.${m.role}`)}` : m.display_name}
-                  </option>
-                ))}
-                {task.assignee_id && !assigneeOpts.some((m) => m.id === task.assignee_id) && (
-                  <option value={task.assignee_id}>
-                    {task.assignee_role
-                      ? `${task.assignee_name ?? task.assignee_id} · ${t(`role.${task.assignee_role}`)}`
-                      : (task.assignee_name ?? task.assignee_id)}
-                  </option>
-                )}
-              </select>
-            ) : task.assignee_name ? (
-              <>
-                <Avatar name={task.assignee_name} size={22} />
-                <span>
-                  {task.assignee_name}
-                  {task.assignee_role ? <span className="muted"> · {t(`role.${task.assignee_role}`)}</span> : null}
-                </span>
-              </>
-            ) : (
-              <span className="muted">{t("task.unassigned")}</span>
-            )}
-          </div>
+      <section className="tp-block">
+        <div className="tp-block-head">
+          <span className="tp-block-title">{t("task.description")}</span>
         </div>
-        <div className="tp-prop">
-          <span className="tp-prop-label">{t("task.assigned_by")}</span>
-          <div className="tp-prop-value">
-            {task.assigned_by_name ? (
-              <>
-                <Avatar name={task.assigned_by_name} size={22} />
-                <span>
-                  {task.assigned_by_name}
-                  {task.assigned_by_role ? <span className="muted"> · {t(`role.${task.assigned_by_role}`)}</span> : null}
-                </span>
-              </>
-            ) : (
-              <span className="muted">—</span>
-            )}
-          </div>
-        </div>
-        <div className="tp-prop">
-          <span className="tp-prop-label">{t("task.priority")}</span>
-          <div className="tp-prop-value">
-            {canEditPlanning ? (
-              <select
-                className="tp-prop-control"
-                value={task.priority ?? 3}
-                disabled={planBusy}
-                onChange={(e) => savePlanning({ priority: Number(e.target.value) as Priority })}
-              >
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {t(`priority.${p}`)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <PriorityChip priority={task.priority} />
-            )}
-          </div>
-        </div>
-        <div className="tp-prop">
-          <span className="tp-prop-label">{t("task.due")}</span>
-          <div className={`tp-prop-value${overdue ? " is-overdue" : ""}`}>
-            {canEditPlanning ? (
-              <input
-                className="tp-prop-control"
-                type="date"
-                value={task.due_date ?? ""}
-                disabled={planBusy}
-                onChange={(e) => savePlanning({ due_date: e.target.value || null })}
-              />
-            ) : task.due_date ? (
-              fmtDate(task.due_date)
-            ) : (
-              <span className="muted">{t("view.no_due")}</span>
-            )}
-          </div>
-        </div>
-      </div>
+        <textarea
+          className="tp-expected-input"
+          rows={5}
+          value={descDraft}
+          disabled={descBusy}
+          onChange={(e) => setDescDraft(e.target.value)}
+          onBlur={() => void saveDescription()}
+          placeholder={t("task.description_ph")}
+          maxLength={8000}
+          aria-label={t("task.description")}
+        />
+      </section>
 
       <section className="tp-block">
         <div className="tp-block-head">
           <span className="tp-block-title">{t("task.subtasks")}</span>
           <span className="muted tiny">
-            {task.sub_total ? `${task.sub_done}/${task.sub_total}` : t("progress.no_subtasks")}
+            {childTasks.length
+              ? `${childTasks.filter((c) => c.stage === "successfully_done").length}/${childTasks.length}`
+              : t("progress.no_subtasks")}
           </span>
         </div>
         <div className="tp-list">
-          {(task.subtasks ?? []).map((s: any) => (
-            <SubtaskRow key={s.id} s={s} members={[]} onPatch={patchSub} />
-          ))}
+          {childTasks.map((c: any) => {
+            const busy = childBusyId === c.id;
+            const editing = editingChildId === c.id;
+            return (
+              <div key={c.id} className="tp-child-row">
+                {editing ? (
+                  <input
+                    className="grow tp-child-edit"
+                    value={editingChildTitle}
+                    disabled={busy}
+                    autoFocus
+                    maxLength={160}
+                    aria-label={t("task.title")}
+                    onChange={(e) => setEditingChildTitle(e.target.value)}
+                    onBlur={() => void saveChildTitle(c)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void saveChildTitle(c);
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setEditingChildId(null);
+                      }
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="tp-child-open ellipsis grow"
+                    onClick={() => openTask(router, c.key)}
+                    title={c.title}
+                  >
+                    {c.title}
+                  </button>
+                )}
+                <span className="mono tiny muted">{c.key}</span>
+                <Chip tone={c.stage === "successfully_done" ? "green" : c.stage === "todo" ? "gray" : "amber"}>
+                  {t(`stage.${c.stage}`)}
+                </Chip>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title={t("common.edit")}
+                  aria-label={t("common.edit")}
+                  disabled={busy}
+                  onClick={() => (editing ? void saveChildTitle(c) : startEditChild(c))}
+                >
+                  <Pencil size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title={t("common.delete")}
+                  aria-label={t("common.delete")}
+                  disabled={busy}
+                  onClick={() => void deleteChild(c)}
+                >
+                  {busy ? <Spinner size={14} /> : <Trash2 size={14} />}
+                </button>
+              </div>
+            );
+          })}
           <form className="tp-add-row" onSubmit={addSub}>
             <input className="grow" placeholder={t("task.add_subtask")} value={subTitle} onChange={(e) => setSubTitle(e.target.value)} />
             <button className="btn" type="submit" disabled={!subTitle.trim()}>
@@ -600,229 +1048,6 @@ function OverviewTab({
           </form>
         </div>
       </section>
-
-      <section className="tp-block">
-        <div className="tp-block-head">
-          <span className="tp-block-title">{t("task.expected")}</span>
-        </div>
-        <p className="muted tiny" style={{ margin: "0 0 8px" }}>
-          {t("task.expected_coach")}
-        </p>
-        <textarea
-          className="tp-expected-input"
-          rows={3}
-          value={expectedDraft}
-          onChange={(e) => setExpectedDraft(e.target.value)}
-          onBlur={saveExpected}
-          placeholder={t("task.expected_ph")}
-          maxLength={2000}
-        />
-        {checks.length === 0 && expectedDraft.trim().length >= 8 && (
-          <div className="row gap8" style={{ marginTop: 8 }}>
-            <button className="btn" type="button" onClick={verifyExpected}>
-              <Check size={13} /> {t("task.verify_expected")}
-            </button>
-          </div>
-        )}
-      </section>
-
-      <section className="tp-block">
-        <div className="tp-block-head">
-          <span className="tp-block-title">{t("task.accepted_links")}</span>
-        </div>
-
-        <div className="tp-verify-link-box">
-          {verifyLinks.map((l) => (
-            <div key={l.id} className="tp-verify-link-row">
-              <ExternalLink size={14} aria-hidden />
-              <a href={l.url} target="_blank" rel="noreferrer" className="ellipsis" title={l.url}>
-                {linkDisplay(l)}
-              </a>
-            </div>
-          ))}
-          <form className="tp-add-row" onSubmit={addVerifyLink}>
-            <input
-              className="grow"
-              type="url"
-              placeholder={t("task.verify_link_placeholder")}
-              value={linkUrl}
-              onChange={(e) => setLinkUrl(e.target.value)}
-            />
-            <button className="btn" type="submit" disabled={linkBusy || !linkUrl.trim()}>
-              {linkBusy ? <Spinner /> : null}
-              {t("task.verify_link_add")}
-            </button>
-          </form>
-          <p className="muted tiny tp-verify-hint">{t("task.accepted_links_hint")}</p>
-        </div>
-
-        <div className="tp-block-head" style={{ marginTop: 12 }}>
-          <span className="tp-block-title">{t("task.verify")}</span>
-        </div>
-        <p className="muted tiny tp-verify-hint">{t("task.verify_hint")}</p>
-        <div className="tp-list">
-          {checks.map((c) => {
-            const rs = runState[c.id];
-            const showDecide = !!rs?.probed;
-            return (
-              <div key={c.id} className="tp-check-card">
-                <div className="tp-check-main">
-                  <div className="tp-check-text">
-                    <div className="small">{c.condition}</div>
-                    {c.outdated && <span className="tiny chip amber">{t("task.check_outdated")}</span>}
-                    {rs?.probed && (
-                      <div className={`tiny ${rs.ok ? "chip green" : "chip red"}`}>
-                        {rs.ok ? t("task.verify_reachable") : t("task.verify_unreachable")}
-                        {rs.status ? ` · HTTP ${rs.status}` : ""}
-                      </div>
-                    )}
-                  </div>
-                  <Chip tone={c.status === "passed" ? "green" : c.status === "failed" ? "red" : "gray"}>
-                    {t(`check.${c.status}`)}
-                  </Chip>
-                </div>
-                <div className="tp-check-actions">
-                  <button className="btn" type="button" disabled={rs?.probing || !primaryLink} onClick={() => runCheck(c)}>
-                    {rs?.probing ? <Spinner /> : <ExternalLink size={13} />}
-                    {t("task.run_check")}
-                  </button>
-                  {showDecide && (
-                    <>
-                      <button className="btn primary" type="button" onClick={() => setCheck(c, "passed", primaryLink?.url)}>
-                        {t("check.passed")}
-                      </button>
-                      <button
-                        className="btn"
-                        type="button"
-                        onClick={() =>
-                          setCheck(c, "failed", rs?.ok === false ? t("task.verify_unreachable") : undefined)
-                        }
-                      >
-                        {t("check.failed")}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          {!checks.length && <div className="muted small tp-empty">{t("task.no_checks")}</div>}
-          <form className="tp-add-row" onSubmit={addCheck}>
-            <input
-              className="grow"
-              placeholder={t("task.add_check")}
-              value={checkDraft}
-              onChange={(e) => setCheckDraft(e.target.value)}
-            />
-            <button className="btn" type="submit" disabled={!checkDraft.trim()}>
-              {t("common.add")}
-            </button>
-          </form>
-        </div>
-      </section>
-
-      {!!blockers.length && (
-        <section className="tp-block">
-          <div className="tp-block-head">
-            <span className="tp-block-title">{t("task.blockers")}</span>
-          </div>
-          <div className="tp-list">
-            {blockers.map((b) => (
-              <div key={b.id} className="tp-blocker">
-                <div className="small">{b.reason}</div>
-                <div className="muted tiny">{b.resolved_at ? t("task.resolved") : t("task.open_blocker")}</div>
-                {!b.resolved_at && (
-                  <button
-                    className="btn"
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await post(`/blockers/${b.id}/resolve`, {});
-                        onRefresh();
-                      } catch (e) {
-                        error(e);
-                      }
-                    }}
-                  >
-                    {t("task.resolve")}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {!!links.length && (
-        <section className="tp-block">
-          <div className="tp-block-head">
-            <span className="tp-block-title">{t("task.links")}</span>
-          </div>
-          <ul className="issue-list">
-            {links.map((l) => (
-              <li key={l.id}>
-                <a href={l.url} target="_blank" rel="noreferrer">
-                  {l.label || l.url}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <div className="tp-footer muted tiny" title={String(lastUpdatedIso ?? "")}>
-        {t("task.updated")}: {fmtTime(lastUpdatedIso, lang, tz)}
-      </div>
-    </div>
-  );
-}
-
-function SubtaskRow({
-  s,
-  members,
-  onPatch,
-}: {
-  s: any;
-  members: { id: string; display_name: string }[];
-  onPatch: (s: any, body: Record<string, unknown>) => void;
-}) {
-  const { t } = useT();
-  const [title, setTitle] = useState(s.title);
-  useEffect(() => setTitle(s.title), [s.id, s.version, s.title]);
-  return (
-    <div className="tp-sub-row">
-      <input
-        className="tp-sub-title"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => title.trim() && title !== s.title && onPatch(s, { title: title.trim() })}
-        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-      />
-      <select
-        className="tp-sub-status"
-        value={s.status}
-        onChange={(e) => onPatch(s, { status: e.target.value as SubtaskStatus })}
-        aria-label={t("task.subtask_status")}
-      >
-        {SUBTASK_STATUSES.map((st) => (
-          <option key={st} value={st}>
-            {t(`subtask.${st}`)}
-          </option>
-        ))}
-      </select>
-      <select
-        className="tp-sub-assignee"
-        value={s.assignee_id ?? ""}
-        onChange={(e) => onPatch(s, { assignee_id: e.target.value || null })}
-        aria-label={t("task.assignee")}
-      >
-        <option value="">–</option>
-        {members.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.display_name}
-          </option>
-        ))}
-      </select>
     </div>
   );
 }

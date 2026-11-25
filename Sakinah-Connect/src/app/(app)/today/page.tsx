@@ -69,7 +69,6 @@ export default function TodayPage() {
         {!data.review_work.length && <Empty title={t("today.no_reviews")} />}
         {data.review_work.map((task) => (
           <button key={task.id} type="button" className="task-row" style={{ width: "100%", textAlign: "start" }} onClick={() => openTask(router, task.key)}>
-            <span className="mono muted">{task.key}</span>
             <span className="grow ellipsis">{task.title}</span>
             <StageChip stage={task.stage} />
           </button>
@@ -84,7 +83,6 @@ export default function TodayPage() {
         {!data.needs_attention.length && <div className="muted small">{t("today.attention_clear")}</div>}
         {data.needs_attention.map((task) => (
           <button key={task.id} type="button" className="task-row" style={{ width: "100%", textAlign: "start" }} onClick={() => openTask(router, task.key)}>
-            <span className="mono muted">{task.key}</span>
             <span className="grow ellipsis">{task.title}</span>
             {task.overdue && <Chip tone="red">{t("task.overdue")}</Chip>}
             {task.has_blocker && <Chip tone="amber">{t("task.blocked")}</Chip>}

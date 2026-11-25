@@ -1,4 +1,28 @@
 // Date-only values are plain 'YYYY-MM-DD' strings and are formatted without any Date/timezone maths.
+/** Display-only task number from a key like `EJGZF-001` → `001` (full key still used for routing). */
+export function taskNumber(key: string | null | undefined): string {
+  if (!key) return "";
+  const i = key.lastIndexOf("-");
+  if (i >= 0 && i < key.length - 1) return key.slice(i + 1);
+  return key;
+}
+
+/**
+ * Friendly task ref: `Project Name · Task # 001`.
+ * Pass localized templates via `withProject` / `numberOnly` (must include `{project}` / `{num}`).
+ */
+export function taskRefLabel(
+  projectName: string | null | undefined,
+  key: string | null | undefined,
+  labels: { withProject: string; numberOnly: string },
+): string {
+  const num = taskNumber(key);
+  if (!num) return "";
+  const project = (projectName ?? "").trim();
+  if (project) return labels.withProject.replaceAll("{project}", project).replaceAll("{num}", num);
+  return labels.numberOnly.replaceAll("{num}", num);
+}
+
 export function fmtDate(d: string | null | undefined): string {
   if (!d) return "";
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
@@ -32,7 +56,34 @@ export function todayCairo(tz = "Africa/Cairo"): string {
 }
 
 export function isOverdueDate(due: string | null | undefined, stage: string, tz = "Africa/Cairo") {
-  return !!due && stage !== "approved" && due < todayCairo(tz);
+  return !!due && stage !== "successfully_done" && due < todayCairo(tz);
+}
+
+/** Friendly month day, year for ranges (e.g. October 1, 2024). */
+export function fmtDateLong(d: string | null | undefined, lang: "en" | "ar" = "en"): string {
+  if (!d) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+  if (!m) return d;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(dt);
+}
+
+/** Compact due label (e.g. 20 Nov). */
+export function fmtDateShort(d: string | null | undefined, lang: "en" | "ar" = "en"): string {
+  if (!d) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+  if (!m) return d;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(dt);
 }
 
 export function initials(name: string) {

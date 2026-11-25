@@ -152,8 +152,9 @@ export async function taskEngineers(c: Db, task: { workspace_id: string; assigne
 export type TaskRow = {
   id: string;
   workspace_id: string;
-  project_id: string;
-  milestone_id: string;
+  project_id: string | null;
+  milestone_id: string | null;
+  sprint_id?: string | null;
   seq: number;
   key: string;
   title: string;
@@ -175,6 +176,7 @@ export type TaskRow = {
   approved_at: string | null;
   deleted_at: string | null;
   project_archived: boolean;
+  sprint_closed?: boolean;
   [k: string]: any;
 };
 
@@ -182,9 +184,14 @@ export type TaskRow = {
 export async function lockTask(c: Db, actor: Actor, taskId: string, opts: { allowDeleted?: boolean } = {}): Promise<TaskRow> {
   const row = await maybeOne(
     c,
-    `select t.*, (p.archived_at is not null) as project_archived
-       from tasks t join projects p on p.id = t.project_id
-      where t.id = $1 and t.workspace_id = $2 ${opts.allowDeleted ? "" : "and t.deleted_at is null and p.deleted_at is null"}
+    `select t.*,
+            (p.archived_at is not null) as project_archived,
+            (s.status = 'closed') as sprint_closed
+       from tasks t
+       left join projects p on p.id = t.project_id
+       left join sprints s on s.id = coalesce(t.sprint_id, p.sprint_id)
+      where t.id = $1 and t.workspace_id = $2
+        ${opts.allowDeleted ? "" : "and t.deleted_at is null and (p.id is null or p.deleted_at is null)"}
       for update of t`,
     [taskId, actor.workspaceId],
   );
@@ -192,8 +199,9 @@ export async function lockTask(c: Db, actor: Actor, taskId: string, opts: { allo
   return row as TaskRow;
 }
 
-export function assertWritable(task: { project_archived: boolean }) {
+export function assertWritable(task: { project_archived: boolean; sprint_closed?: boolean }) {
   if (task.project_archived) throw conflict("Archived work is read-only. Restore the project to edit it.", "project_archived");
+  if (task.sprint_closed) throw conflict("This sprint is closed and read-only.", "sprint_closed");
 }
 
 export function checkVersion(current: number, expected: number | undefined, what = "record") {
@@ -228,7 +236,7 @@ export async function lockMilestone(c: Db, actor: Actor, id: string, opts: { all
   return m;
 }
 
-/** Assignee must belong to this workspace and not be Inactive. When projectId is set, also must be in the project's department. */
+/** Assignee must belong to this workspace and not be Inactive. When projectId is set, also must be in owning or collaborating department. */
 export async function assertAssignable(
   c: Db,
   workspaceId: string,
@@ -244,13 +252,19 @@ export async function assertAssignable(
       c,
       `select 1
          from projects p
-         join department_members dm on dm.department_id = p.department_id and dm.member_id = $2
-        where p.id = $1 and p.workspace_id = $3 and p.department_id is not null`,
+         join department_members dm on dm.member_id = $2
+        where p.id = $1 and p.workspace_id = $3 and (
+          dm.department_id = p.department_id
+          or exists (
+            select 1 from project_participating_departments ppd
+             where ppd.project_id = p.id and ppd.department_id = dm.department_id
+          )
+        )`,
       [opts.projectId, memberId, workspaceId],
     );
     if (!inDept) {
-      throw invalid("Assignee must be a member of the project's department.", {
-        fields: { assignee_id: "Not in project department" },
+      throw invalid("Assignee must belong to the project's owning or collaborating department.", {
+        fields: { assignee_id: "Not in project departments" },
       });
     }
   }
@@ -308,14 +322,18 @@ export type ReadinessIssue = {
 
 export async function evaluateReadiness(c: Db, task: TaskRow): Promise<{ ready: boolean; issues: ReadinessIssue[] }> {
   const issues: ReadinessIssue[] = [];
-  const parents = await maybeOne(
-    c,
-    `select p.deleted_at as pd, m.deleted_at as md, m.project_id = $2 as same
-       from milestones m join projects p on p.id = m.project_id where m.id = $1`,
-    [task.milestone_id, task.project_id],
-  );
-  if (!parents || parents.pd || parents.md || !parents.same)
+  if (task.project_id && task.milestone_id) {
+    const parents = await maybeOne(
+      c,
+      `select p.deleted_at as pd, m.deleted_at as md, m.project_id = $2 as same
+         from milestones m join projects p on p.id = m.project_id where m.id = $1`,
+      [task.milestone_id, task.project_id],
+    );
+    if (!parents || parents.pd || parents.md || !parents.same)
+      issues.push({ code: "invalid_parents", message: "The Project or Milestone is missing or deleted.", target: { type: "field", field: "milestone_id" } });
+  } else if (!task.sprint_id) {
     issues.push({ code: "invalid_parents", message: "The Project or Milestone is missing or deleted.", target: { type: "field", field: "milestone_id" } });
+  }
   if (!task.title.trim()) issues.push({ code: "no_title", message: "Add a title.", target: { type: "field", field: "title" } });
   if (task.expected_result.trim().length < 8)
     issues.push({ code: "no_expected_result", message: "Describe the expected result (at least a short sentence).", target: { type: "field", field: "expected_result" } });
@@ -449,7 +467,7 @@ export async function applyReviewImpact(c: C, actor: Actor, task: TaskRow, o: Im
       payload: { reason: o.reason, from: task.stage },
       dedupe: `invalidated:${task.id}:${row.review_version}`,
     });
-    await recomputeMilestone(c, task.workspace_id, task.milestone_id);
+    if (task.milestone_id) await recomputeMilestone(c, task.workspace_id, task.milestone_id);
   }
   return row as TaskRow;
 }

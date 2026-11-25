@@ -27,6 +27,10 @@ import * as departments from "./services/departments";
 import * as projectRequests from "./services/project-requests";
 import * as rollover from "./services/rollover";
 import * as projectEvents from "./services/project-events";
+import * as whiteboards from "./services/whiteboards";
+import * as workspaceWhiteboards from "./services/workspace-whiteboards";
+import * as mySpace from "./services/my-space";
+import * as planner from "./services/planner";
 import { isPreviewable, LIMITS } from "../shared/constants";
 import fs from "node:fs";
 
@@ -129,6 +133,12 @@ route("POST", "/milestones/:id/tasks/reorder", async ({ actor, params, json }) =
 
 // ------------------------------------------------------------------ tasks
 route("GET", "/tasks", async ({ actor, query }) => R.listTasks(pool(), actor, Object.fromEntries(query.entries())));
+route("GET", "/tasks/suggest-projects", async ({ actor, query }) =>
+  tasks.suggestProjectsForTask(pool(), actor, {
+    q: query.get("q") ?? undefined,
+    sprint_id: query.get("sprint_id") ?? undefined,
+  }),
+);
 route("POST", "/tasks", async ({ actor, json }) => {
   const t = await tasks.createTask(actor, await json());
   return tasks.getTaskItem(pool(), actor, t.id);
@@ -140,6 +150,10 @@ route("PATCH", "/tasks/:id", async ({ actor, params, json }) => {
   return tasks.getTaskItem(pool(), actor, t.id);
 });
 route("DELETE", "/tasks/:id", async ({ actor, params, query }) => tasks.deleteTask(actor, params.id, flag(query.get("confirm"))));
+route("POST", "/tasks/:id/attach-project", async ({ actor, params, json }) => {
+  const t = await tasks.attachTaskToProject(actor, params.id, await json());
+  return tasks.getTaskItem(pool(), actor, t.id);
+});
 route("POST", "/tasks/:id/stage", async ({ actor, params, json }) => {
   const t = await tasks.changeStage(actor, params.id, await json());
   return tasks.getTaskItem(pool(), actor, t.id);
@@ -186,6 +200,58 @@ route("PATCH", "/comments/:id", async ({ actor, params, json }) => comments.edit
 route("DELETE", "/comments/:id", async ({ actor, params }) => comments.deleteComment(actor, params.id));
 route("POST", "/comments/:id/open", async ({ actor, params, json }) => comments.openComment(actor, params.id, Number((await json()).revision)));
 route("POST", "/comments/:id/read", async ({ actor, params, json }) => comments.markCommentRead(actor, params.id, Number((await json()).revision)));
+
+// ------------------------------------------------------------------ whiteboard (task-scoped)
+route("GET", "/tasks/:id/whiteboards", async ({ actor, params }) => whiteboards.listWhiteboards(actor, params.id));
+route("POST", "/tasks/:id/whiteboards", async ({ actor, params, json }) =>
+  whiteboards.createWhiteboard(actor, params.id, await json()),
+  { idempotent: true },
+);
+route("GET", "/tasks/:id/whiteboards/:boardId", async ({ actor, params }) =>
+  whiteboards.getWhiteboard(actor, params.id, params.boardId),
+);
+route("PUT", "/tasks/:id/whiteboards/:boardId", async ({ actor, params, json }) =>
+  whiteboards.updateWhiteboard(actor, params.id, params.boardId, await json()),
+);
+route("DELETE", "/tasks/:id/whiteboards/:boardId", async ({ actor, params }) =>
+  whiteboards.deleteWhiteboard(actor, params.id, params.boardId),
+);
+// Older singular path (pre multi-board) — keep working so stale tabs don't spam "Not found."
+route("GET", "/tasks/:id/whiteboard", async ({ actor, params }) => whiteboards.getDefaultWhiteboard(actor, params.id));
+route("PUT", "/tasks/:id/whiteboard", async ({ actor, params, json }) =>
+  whiteboards.updateDefaultWhiteboard(actor, params.id, await json()),
+);
+
+// ------------------------------------------------------------------ whiteboard (workspace-scoped)
+route("GET", "/whiteboards", async ({ actor, query }) =>
+  workspaceWhiteboards.listWorkspaceWhiteboards(actor, {
+    scope: query.get("scope") ?? undefined,
+    q: query.get("q") ?? undefined,
+    sort: query.get("sort") ?? undefined,
+    favorites: query.get("favorites") ?? undefined,
+  }),
+);
+route("POST", "/whiteboards", async ({ actor, json }) => workspaceWhiteboards.createWorkspaceWhiteboard(actor, await json()), {
+  idempotent: true,
+});
+route("GET", "/whiteboards/:id", async ({ actor, params }) => workspaceWhiteboards.getWorkspaceWhiteboard(actor, params.id));
+route("PUT", "/whiteboards/:id", async ({ actor, params, json }) =>
+  workspaceWhiteboards.updateWorkspaceWhiteboard(actor, params.id, await json()),
+);
+route("PATCH", "/whiteboards/:id", async ({ actor, params, json }) =>
+  workspaceWhiteboards.renameWorkspaceWhiteboard(actor, params.id, await json()),
+);
+route("DELETE", "/whiteboards/:id", async ({ actor, params }) => workspaceWhiteboards.deleteWorkspaceWhiteboard(actor, params.id));
+route("POST", "/whiteboards/:id/duplicate", async ({ actor, params }) =>
+  workspaceWhiteboards.duplicateWorkspaceWhiteboard(actor, params.id),
+  { idempotent: true },
+);
+route("POST", "/whiteboards/:id/favorite", async ({ actor, params }) =>
+  workspaceWhiteboards.favoriteWorkspaceWhiteboard(actor, params.id),
+);
+route("DELETE", "/whiteboards/:id/favorite", async ({ actor, params }) =>
+  workspaceWhiteboards.unfavoriteWorkspaceWhiteboard(actor, params.id),
+);
 
 // ------------------------------------------------------------------ files
 route("GET", "/tasks/:id/attachments", async ({ actor, params }) => files.listAttachments(pool(), actor, params.id));
@@ -360,3 +426,75 @@ route("POST", "/events/:id/cancel", async ({ actor, params }) => projectEvents.c
 
 // ---- admin dashboard stats
 route("GET", "/admin/dashboard", async ({ actor, query }) => projectEvents.adminDashboard(actor, Object.fromEntries(query.entries())));
+
+// ------------------------------------------------------------------ My Space (personal projects, tasks, notes)
+route("GET", "/personal-projects", async ({ actor, query }) =>
+  mySpace.listPersonalProjects(actor, {
+    archived: query.get("archived") ?? undefined,
+    q: query.get("q") ?? undefined,
+  }),
+);
+route("POST", "/personal-projects", async ({ actor, json }) => mySpace.createPersonalProject(actor, await json()), {
+  idempotent: true,
+});
+route("GET", "/personal-projects/:id", async ({ actor, params }) => mySpace.getPersonalProject(actor, params.id));
+route("PATCH", "/personal-projects/:id", async ({ actor, params, json }) =>
+  mySpace.updatePersonalProject(actor, params.id, await json()),
+);
+route("DELETE", "/personal-projects/:id", async ({ actor, params }) => mySpace.deletePersonalProject(actor, params.id));
+route("POST", "/personal-projects/:id/links", async ({ actor, params, json }) =>
+  mySpace.linkWorkspaceTask(actor, params.id, await json()),
+  { idempotent: true },
+);
+route("DELETE", "/personal-projects/:id/links/:taskId", async ({ actor, params }) =>
+  mySpace.unlinkWorkspaceTask(actor, params.id, params.taskId),
+);
+
+route("GET", "/personal-tasks", async ({ actor, query }) =>
+  mySpace.listPersonalTasks(actor, {
+    personal_project_id: query.get("personal_project_id") ?? undefined,
+    q: query.get("q") ?? undefined,
+  }),
+);
+route("POST", "/personal-tasks", async ({ actor, json }) => mySpace.createPersonalTask(actor, await json()), {
+  idempotent: true,
+});
+route("PATCH", "/personal-tasks/:id", async ({ actor, params, json }) =>
+  mySpace.updatePersonalTask(actor, params.id, await json()),
+);
+route("DELETE", "/personal-tasks/:id", async ({ actor, params }) => mySpace.deletePersonalTask(actor, params.id));
+
+route("GET", "/my-space/tasks", async ({ actor, query }) =>
+  mySpace.listMySpaceTasks(actor, {
+    tab: query.get("tab") ?? undefined,
+    q: query.get("q") ?? undefined,
+  }),
+);
+
+route("GET", "/personal-notes", async ({ actor, query }) =>
+  mySpace.listPersonalNotes(actor, { q: query.get("q") ?? undefined }),
+);
+route("POST", "/personal-notes", async ({ actor, json }) => mySpace.createPersonalNote(actor, await json()), {
+  idempotent: true,
+});
+route("GET", "/personal-notes/:id", async ({ actor, params }) => mySpace.getPersonalNote(actor, params.id));
+route("PATCH", "/personal-notes/:id", async ({ actor, params, json }) =>
+  mySpace.updatePersonalNote(actor, params.id, await json()),
+);
+route("DELETE", "/personal-notes/:id", async ({ actor, params }) => mySpace.deletePersonalNote(actor, params.id));
+
+// ------------------------------------------------------------------ My Space · Planning
+route("GET", "/planner/setup", async ({ actor }) => planner.getPlannerSetup(actor));
+route("POST", "/planner/connect", async ({ actor, json }) => planner.connectPlanner(actor, await json()), {
+  idempotent: true,
+});
+route("GET", "/planner/events", async ({ actor, query }) =>
+  planner.listPlannerEvents(actor, { from: query.get("from") ?? undefined, to: query.get("to") ?? undefined }),
+);
+route("POST", "/planner/events", async ({ actor, json }) => planner.createPlannerEvent(actor, await json()), {
+  idempotent: true,
+});
+route("PATCH", "/planner/events/:id", async ({ actor, params, json }) =>
+  planner.updatePlannerEvent(actor, params.id, await json()),
+);
+route("DELETE", "/planner/events/:id", async ({ actor, params }) => planner.deletePlannerEvent(actor, params.id));

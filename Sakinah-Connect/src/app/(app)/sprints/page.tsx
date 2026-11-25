@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Footprints, Pencil, Plus, Settings2, Trash2, X } from "lucide-react";
+import { CalendarDays, Footprints, Pencil, Plus, Settings2, Trash2, X } from "lucide-react";
 import { useApi, get, post, patch, del, newKey, ApiError } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
 import { useCrumbs } from "@/components/shell";
@@ -162,6 +162,11 @@ export default function SprintsPage() {
   }, [data?.items, filter]);
 
   const current = useMemo(() => (data?.items ?? []).find((s) => s.status === "current"), [data?.items]);
+  const currentConflict = useMemo(() => {
+    if (status !== "current" || !current) return null;
+    if (editId && current.id === editId) return null;
+    return current;
+  }, [status, current, editId]);
   const nextHint = useMemo(() => {
     const base = current?.ends_on || todayISO();
     if (config.startOn === "monday") return nextWeekday(base, 1);
@@ -285,6 +290,10 @@ export default function SprintsPage() {
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!includedDeptIds.length || !adminIds.length || !memberIds.length) return;
+    if (currentConflict) {
+      toast(t("sprints.one_current_exists", { name: currentConflict.name }), "error");
+      return;
+    }
     setBusy(true);
     try {
       if (editId) {
@@ -369,7 +378,12 @@ export default function SprintsPage() {
 
   const datesOk = !!startsOn && !!endsOn && endsOn >= startsOn;
   const canSubmit =
-    !!name.trim() && includedDeptIds.length > 0 && adminIds.length > 0 && memberIds.length > 0 && datesOk;
+    !!name.trim() &&
+    includedDeptIds.length > 0 &&
+    adminIds.length > 0 &&
+    memberIds.length > 0 &&
+    datesOk &&
+    !currentConflict;
   const editing = !!editId;
 
   if (loading && !data) {
@@ -677,6 +691,31 @@ export default function SprintsPage() {
               <option value="closed">{t("sprints.status.closed")}</option>
             </select>
           </Field>
+          {currentConflict ? (
+            <div className="stack" style={{ gap: 8 }}>
+              <p className="muted tiny" style={{ color: "var(--danger, #b42318)", margin: 0 }}>
+                {t("sprints.one_current_exists", { name: currentConflict.name })}
+              </p>
+              <p className="muted tiny" style={{ margin: 0 }}>
+                {editing ? t("sprints.one_current_choose_edit") : t("sprints.one_current_choose")}
+              </p>
+              <div className="sprint-type-actions">
+                <button
+                  type="button"
+                  className="sprint-type-action planning"
+                  onClick={() => setStatus("planning")}
+                  aria-label={t("sprints.use_planning")}
+                >
+                  <span className="sprint-type-action-icon" aria-hidden>
+                    <CalendarDays size={20} strokeWidth={2.25} />
+                  </span>
+                  {t("sprints.status.planning")}
+                </button>
+              </div>
+            </div>
+          ) : status === "current" ? (
+            <p className="muted tiny">{t("sprints.one_current_only")}</p>
+          ) : null}
 
           <div className="row end gap8">
             <button

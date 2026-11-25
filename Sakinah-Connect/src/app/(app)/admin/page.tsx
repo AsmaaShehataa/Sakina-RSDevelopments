@@ -109,7 +109,6 @@ export default function AdminDashboardPage() {
             {today?.review_work?.slice(0, 6).map((task: any) => (
               <button key={task.id} type="button" className="task-card" style={{ minHeight: 0 }} onClick={() => openTask(router, task.key)}>
                 <div className="row gap8">
-                  <span className="mono muted tiny">{task.key}</span>
                   <StageChip stage={task.stage} />
                 </div>
                 <div className="small strong" style={{ textAlign: "start", marginTop: 4 }}>
@@ -199,7 +198,6 @@ export default function AdminDashboardPage() {
           <div className="stack" style={{ gap: 6, marginTop: 10 }}>
             {today.needs_attention.slice(0, 8).map((task: any) => (
               <button key={task.id} type="button" className="row gap8" style={{ textAlign: "start" }} onClick={() => openTask(router, task.key)}>
-                <span className="mono muted tiny">{task.key}</span>
                 <span className="grow ellipsis small">{task.title}</span>
                 {task.overdue && <Chip tone="red">{t("task.overdue")}</Chip>}
                 {task.has_blocker && <Chip tone="amber">{t("task.blocked")}</Chip>}

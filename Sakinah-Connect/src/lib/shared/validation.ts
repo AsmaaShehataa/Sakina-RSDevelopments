@@ -8,14 +8,17 @@ import {
   LINK_KINDS,
   PRIORITIES,
   PROJECT_STATUSES,
-  PROJECT_TYPES,
+  PROJECT_TYPE_MAX,
   PROJECT_REQUEST_STATUSES,
+  WHITEBOARD_SCENE_MAX_BYTES,
+  WHITEBOARD_NAME_MAX,
   ROLES,
   SPRINT_STATUSES,
   STAGES,
   SUBTASK_STATUSES,
   EVENT_TYPES,
 } from "./constants";
+import { WHITEBOARD_TEMPLATE_KEYS } from "./whiteboard-templates";
 
 export const prioritySchema = z.union([z.literal(1), z.literal(3), z.literal(5)]);
 
@@ -128,6 +131,7 @@ export const preferencesSchema = z
   .object({
     language: z.enum(LANGUAGES).optional(),
     preferred_view: z.enum(["kanban", "board", "list", "calendar"]).optional(),
+    planner_provider: z.enum(["google", "outlook", "sakinah"]).nullable().optional(),
     notifications: z
       .object({
         assigned: z.boolean().optional(),
@@ -164,12 +168,14 @@ export const projectCreateSchema = z
     name: requiredText(LIMITS.name, "Project name"),
     sprint_id: uuid,
     department_id: uuid,
+    /** Extra sprint departments that collaborate (excluding the owning department). */
+    collaborating_department_ids: z.array(uuid).max(50).optional(),
     key_prefix: z
       .string()
       .transform((s) => s.trim().toUpperCase())
       .pipe(z.string().regex(/^[A-Z][A-Z0-9]{1,5}$/, "Use 2-6 letters or digits for the task key prefix"))
       .optional(),
-    type: z.enum(PROJECT_TYPES),
+    type: requiredText(PROJECT_TYPE_MAX, "Type"),
     purpose: requiredText(LIMITS.purpose, "Purpose"),
     description: optionalText(LIMITS.description).optional(),
     objectives: optionalText(LIMITS.purpose).optional(),
@@ -179,7 +185,7 @@ export const projectCreateSchema = z
     context: optionalText(LIMITS.context, "Context").optional(),
     context_links: z.array(linkItem).max(30).optional(),
     owner_ids: z.array(uuid).max(20).optional(),
-    /** Per-person role assignments from the chosen department. */
+    /** Per-person role assignments from owning or collaborating departments. */
     assignments: z
       .array(z.object({ member_id: uuid, role: z.enum(["owner", "member"]) }).strict())
       .min(1)
@@ -193,12 +199,13 @@ export const projectUpdateSchema = z
   .object({
     expected_version: expectedVersion,
     name: requiredText(LIMITS.name, "Project name").optional(),
-    type: z.enum(PROJECT_TYPES).optional(),
+    type: requiredText(PROJECT_TYPE_MAX, "Type").optional(),
     purpose: requiredText(LIMITS.purpose, "Purpose").optional(),
     assignee_id: nullableUuid.optional(),
     target_date: nullableDate.optional(),
     status: z.enum(PROJECT_STATUSES).optional(),
     department_id: uuid.optional(),
+    collaborating_department_ids: z.array(uuid).max(50).optional(),
     assignments: z
       .array(z.object({ member_id: uuid, role: z.enum(["owner", "member"]) }).strict())
       .min(1)
@@ -248,16 +255,23 @@ const taskDetails = z
 
 export const taskCreateSchema = z
   .object({
-    project_id: uuid,
-    milestone_id: uuid,
+    /** Project-backed create (existing flow). Omit with sprint_id for a standalone sprint task. */
+    project_id: uuid.optional(),
+    milestone_id: uuid.optional(),
+    /** Required when creating a standalone task (no project). */
+    sprint_id: uuid.optional(),
     title: requiredText(LIMITS.title, "Task title"),
     description: optionalText(LIMITS.description, "Description").optional(),
     expected_result: optionalText(LIMITS.condition, "Expected result").optional(),
     classification: z.enum(CLASSIFICATIONS).nullable().optional(),
     assignee_id: nullableUuid.optional(),
+    /** Helpers on the task — cannot change status (only the assignee can). */
+    collaborator_ids: z.array(uuid).max(40).optional(),
     priority: prioritySchema.optional(),
     due_date: nullableDate.optional(),
     planned_start_on: nullableDate.optional(),
+    estimate_minutes: z.number().int().min(0).max(100_000).nullable().optional(),
+    parent_task_id: nullableUuid.optional(),
     use_expected_as_check: z.boolean().optional(),
     conditions: z.array(requiredText(LIMITS.condition, "Acceptance condition")).max(30).optional(),
     subtasks: z
@@ -267,7 +281,25 @@ export const taskCreateSchema = z
     links: z.array(linkItem).max(20).optional(),
     details: taskDetails.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((v, ctx) => {
+    const hasProject = !!v.project_id;
+    const hasSprint = !!v.sprint_id;
+    if (!hasProject && !hasSprint) {
+      ctx.addIssue({ code: "custom", message: "Choose a project or a sprint.", path: ["project_id"] });
+    }
+    // Milestone is optional when project is set — server picks the first open milestone or creates "General".
+    if (!hasProject && v.milestone_id) {
+      ctx.addIssue({ code: "custom", message: "Milestone requires a project.", path: ["milestone_id"] });
+    }
+    if (v.collaborator_ids && v.assignee_id && v.collaborator_ids.includes(v.assignee_id)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The assignee cannot also be listed as a collaborator.",
+        path: ["collaborator_ids"],
+      });
+    }
+  });
 
 export const taskUpdateSchema = z
   .object({
@@ -278,12 +310,40 @@ export const taskUpdateSchema = z
     expected_result: optionalText(LIMITS.condition, "Expected result").optional(),
     classification: z.enum(CLASSIFICATIONS).nullable().optional(),
     assignee_id: nullableUuid.optional(),
+    collaborator_ids: z.array(uuid).max(40).optional(),
     priority: prioritySchema.optional(),
     due_date: nullableDate.optional(),
     planned_start_on: nullableDate.optional(),
+    estimate_minutes: z.number().int().min(0).max(100_000).nullable().optional(),
+    parent_task_id: nullableUuid.optional(),
     details: taskDetails.optional(),
+    /** TipTap JSON document for the Notes tab. */
+    notes_doc: z
+      .object({ type: z.literal("doc"), content: z.array(z.record(z.string(), z.unknown())).optional() })
+      .passthrough()
+      .refine((doc) => JSON.stringify(doc).length <= 200_000, "Notes document is too large.")
+      .optional(),
     tested_build: z.string().transform(clean).pipe(z.string().max(200)).nullable().optional(),
     environment: z.enum(ENVIRONMENTS).nullable().optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.collaborator_ids && v.assignee_id && v.collaborator_ids.includes(v.assignee_id)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The assignee cannot also be listed as a collaborator.",
+        path: ["collaborator_ids"],
+      });
+    }
+  });
+
+/** Attach a standalone sprint task to a project + milestone. */
+export const taskAttachProjectSchema = z
+  .object({
+    expected_version: expectedVersion,
+    project_id: uuid,
+    milestone_id: uuid.optional(),
+    confirm_reopen: z.boolean().optional(),
   })
   .strict();
 
@@ -578,6 +638,219 @@ export const bulkTasksSchema = z
     priority: prioritySchema.optional(),
     milestone_id: uuid.optional(),
     confirm_reopen: z.boolean().optional(),
+  })
+  .strict();
+
+export const whiteboardNameSchema = requiredText(WHITEBOARD_NAME_MAX, "Whiteboard name");
+
+export const whiteboardCreateSchema = z
+  .object({
+    name: whiteboardNameSchema,
+  })
+  .strict();
+
+const whiteboardSceneRefine = (v: { scene?: unknown }, ctx: z.RefinementCtx) => {
+  if (v.scene === undefined) return;
+  let size = 0;
+  try {
+    const raw = JSON.stringify(v.scene);
+    size = typeof Buffer !== "undefined" ? Buffer.byteLength(raw, "utf8") : new TextEncoder().encode(raw).length;
+  } catch {
+    ctx.addIssue({ code: "custom", message: "Whiteboard scene must be JSON.", path: ["scene"] });
+    return;
+  }
+  if (size > WHITEBOARD_SCENE_MAX_BYTES) {
+    ctx.addIssue({
+      code: "custom",
+      message: `Whiteboard is too large (max ${Math.round(WHITEBOARD_SCENE_MAX_BYTES / 1048576)} MiB). Remove some images or elements.`,
+      path: ["scene"],
+    });
+  }
+  if (v.scene === null || typeof v.scene !== "object" || Array.isArray(v.scene)) {
+    ctx.addIssue({ code: "custom", message: "Whiteboard scene must be an object.", path: ["scene"] });
+  }
+};
+
+export const whiteboardUpdateSchema = z
+  .object({
+    expected_version: expectedVersion,
+    scene: z.unknown().optional(),
+    name: whiteboardNameSchema.optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.scene === undefined && v.name === undefined) {
+      ctx.addIssue({ code: "custom", message: "Provide a scene and/or a name to update." });
+      return;
+    }
+    whiteboardSceneRefine(v, ctx);
+  });
+
+export const workspaceWhiteboardTemplateSchema = z.enum(WHITEBOARD_TEMPLATE_KEYS);
+
+export const workspaceWhiteboardCreateSchema = z
+  .object({
+    name: whiteboardNameSchema.optional(),
+    template_key: workspaceWhiteboardTemplateSchema.optional(),
+  })
+  .strict();
+
+export const workspaceWhiteboardRenameSchema = z
+  .object({
+    name: whiteboardNameSchema,
+  })
+  .strict();
+
+export const workspaceWhiteboardUpdateSchema = z
+  .object({
+    expected_version: expectedVersion,
+    scene: z.unknown().optional(),
+    name: whiteboardNameSchema.optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.scene === undefined && v.name === undefined) {
+      ctx.addIssue({ code: "custom", message: "Provide a scene and/or a name to update." });
+      return;
+    }
+    whiteboardSceneRefine(v, ctx);
+  });
+
+// ------------------------------------------------------------------ My Space (personal)
+const notesDocSchema = z
+  .object({ type: z.literal("doc"), content: z.array(z.record(z.string(), z.unknown())).optional() })
+  .passthrough()
+  .refine((doc) => JSON.stringify(doc).length <= 200_000, "Notes document is too large.");
+
+export const personalProjectCreateSchema = z
+  .object({
+    name: requiredText(LIMITS.title, "Project name"),
+    purpose: optionalText(LIMITS.description, "Purpose").optional(),
+    accent: z
+      .string()
+      .regex(/^#[0-9A-Fa-f]{6}$/, "Use a hex color like #111310")
+      .optional(),
+    status: z.enum(["active", "paused", "done"]).optional(),
+  })
+  .strict();
+
+export const personalProjectUpdateSchema = z
+  .object({
+    expected_version: expectedVersion,
+    name: requiredText(LIMITS.title, "Project name").optional(),
+    purpose: optionalText(LIMITS.description, "Purpose").optional(),
+    accent: z
+      .string()
+      .regex(/^#[0-9A-Fa-f]{6}$/, "Use a hex color like #111310")
+      .optional(),
+    status: z.enum(["active", "paused", "done"]).optional(),
+    notes_doc: notesDocSchema.optional(),
+    archived: z.boolean().optional(),
+  })
+  .strict();
+
+export const personalProjectLinkSchema = z
+  .object({
+    workspace_task_id: uuid,
+  })
+  .strict();
+
+export const personalTaskCreateSchema = z
+  .object({
+    title: requiredText(LIMITS.title, "Task title"),
+    personal_project_id: nullableUuid.optional(),
+    priority: prioritySchema.optional(),
+    due_date: nullableDate.optional(),
+    estimate_minutes: z.number().int().min(0).max(100_000).nullable().optional(),
+    stage: z.enum(STAGES).optional(),
+  })
+  .strict();
+
+export const personalTaskUpdateSchema = z
+  .object({
+    expected_version: expectedVersion,
+    title: requiredText(LIMITS.title, "Task title").optional(),
+    personal_project_id: nullableUuid.optional(),
+    priority: prioritySchema.optional(),
+    due_date: nullableDate.optional(),
+    estimate_minutes: z.number().int().min(0).max(100_000).nullable().optional(),
+    stage: z.enum(STAGES).optional(),
+    notes_doc: notesDocSchema.optional(),
+  })
+  .strict();
+
+export const personalNoteCreateSchema = z
+  .object({
+    title: optionalText(LIMITS.title, "Title").optional(),
+  })
+  .strict();
+
+export const personalNoteUpdateSchema = z
+  .object({
+    expected_version: expectedVersion,
+    title: requiredText(LIMITS.title, "Title").optional(),
+    notes_doc: notesDocSchema.optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.title === undefined && v.notes_doc === undefined) {
+      ctx.addIssue({ code: "custom", message: "Provide a title and/or notes document." });
+    }
+  });
+
+export const PLANNER_KINDS = ["block", "meeting", "focus"] as const;
+export const PLANNER_PROVIDERS = ["google", "outlook", "sakinah"] as const;
+
+export const plannerEventCreateSchema = z
+  .object({
+    title: requiredText(LIMITS.title, "Title"),
+    kind: z.enum(PLANNER_KINDS).optional(),
+    starts_at: z.string().datetime({ offset: true, message: "Start time is required" }),
+    ends_at: z.string().datetime({ offset: true, message: "End time is required" }),
+    description: optionalText(LIMITS.description, "Description").optional(),
+    location: optionalText(200, "Location").optional(),
+    meeting_url: z
+      .string()
+      .trim()
+      .url("Enter a valid meeting URL")
+      .or(z.literal(""))
+      .optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, "Color must be a hex value")
+      .optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (new Date(v.ends_at).getTime() <= new Date(v.starts_at).getTime()) {
+      ctx.addIssue({ code: "custom", message: "End time must be after start time.", path: ["ends_at"] });
+    }
+  });
+
+export const plannerEventUpdateSchema = z
+  .object({
+    title: requiredText(LIMITS.title, "Title").optional(),
+    kind: z.enum(PLANNER_KINDS).optional(),
+    starts_at: z.string().datetime({ offset: true }).optional(),
+    ends_at: z.string().datetime({ offset: true }).optional(),
+    description: optionalText(LIMITS.description, "Description").optional(),
+    location: optionalText(200, "Location").optional(),
+    meeting_url: z.string().trim().url("Enter a valid meeting URL").or(z.literal("")).optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, "Color must be a hex value")
+      .optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.starts_at && v.ends_at && new Date(v.ends_at).getTime() <= new Date(v.starts_at).getTime()) {
+      ctx.addIssue({ code: "custom", message: "End time must be after start time.", path: ["ends_at"] });
+    }
+  });
+
+export const plannerProviderSchema = z
+  .object({
+    provider: z.enum(PLANNER_PROVIDERS).nullable(),
   })
   .strict();
 

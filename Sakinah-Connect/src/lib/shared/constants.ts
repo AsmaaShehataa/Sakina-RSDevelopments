@@ -38,10 +38,18 @@ export type TransitionRule = { adminOnly: boolean; reopen?: boolean };
  * Permitted status moves. `adminOnly` = project administrator (owner / sprint admin / dept admin / super admin).
  * Assignee may take non-adminOnly transitions when assigned.
  */
+/** Simplified board statuses: To-do · In progress · Completed */
+export const BOARD_STAGES = ["todo", "in_progress", "successfully_done"] as const satisfies readonly Stage[];
+
 export const TRANSITIONS: Partial<Record<Stage, Partial<Record<Stage, TransitionRule>>>> = {
-  todo: { in_progress: { adminOnly: false } },
+  todo: {
+    in_progress: { adminOnly: false },
+    successfully_done: { adminOnly: false },
+  },
   in_progress: {
+    todo: { adminOnly: false },
     ready_for_review: { adminOnly: false },
+    successfully_done: { adminOnly: false },
   },
   ready_for_review: {
     in_progress: { adminOnly: false },
@@ -59,7 +67,8 @@ export const TRANSITIONS: Partial<Record<Stage, Partial<Record<Stage, Transition
     ready_for_review: { adminOnly: false },
   },
   successfully_done: {
-    in_progress: { adminOnly: true, reopen: true },
+    todo: { adminOnly: false, reopen: true },
+    in_progress: { adminOnly: false, reopen: true },
     needs_changes: { adminOnly: true, reopen: true },
   },
 };
@@ -80,8 +89,15 @@ export const PRIORITY_TONES: Record<Priority, "red" | "amber" | "green"> = {
 
 export const CLASSIFICATIONS = ["task", "bug", "improvement", "setup", "documentation"] as const;
 export type Classification = (typeof CLASSIFICATIONS)[number];
+/** Legacy built-in type keys (still accepted / translated when stored). Type is free text. */
 export const PROJECT_TYPES = ["internal_software", "automation"] as const;
-export type ProjectType = (typeof PROJECT_TYPES)[number];
+export type ProjectType = string;
+export const PROJECT_TYPE_MAX = 80;
+/** Max serialized Excalidraw scene JSON size (~2.5 MiB). */
+export const WHITEBOARD_SCENE_MAX_BYTES = 2_500_000;
+export const WHITEBOARD_NAME_MAX = 80;
+export const WHITEBOARD_MAX_PER_TASK = 40;
+export const WHITEBOARD_MAX_PER_WORKSPACE = 200;
 export const PROJECT_STATUSES = ["planned", "active", "paused"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 

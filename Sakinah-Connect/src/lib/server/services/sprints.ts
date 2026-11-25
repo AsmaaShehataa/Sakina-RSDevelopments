@@ -31,9 +31,10 @@ function sprintDto(row: any, stats?: { total: number; done: number }, limited = 
     status: row.status,
     starts_on: row.starts_on,
     ends_on: row.ends_on,
+    key_prefix: row.key_prefix || "SP",
     managing_department_id: row.managing_department_id,
     managing_department_name: row.managing_department_name ?? null,
-    planning_notes: limited ? undefined : row.planning_notes ?? "",
+    planning_notes: row.planning_notes ?? "",
     position: row.position,
     closed_at: row.closed_at,
     closure_reason: limited ? undefined : row.closure_reason,
@@ -54,14 +55,28 @@ const STATS_VISIBLE = (actorId: string, isSA: boolean) => `
       and (${isSA ? "true" : `exists (select 1 from project_members pm where pm.project_id=p.id and pm.member_id='${actorId}')`})
   ) as project_total,
   (select count(*)::int from tasks t
-    join projects p on p.id=t.project_id
-    where p.sprint_id = s.id and t.deleted_at is null
-      and (${isSA ? "true" : `exists (select 1 from project_members pm where pm.project_id=p.id and pm.member_id='${actorId}')`})
+    left join projects p on p.id = t.project_id
+    where t.deleted_at is null
+      and (p.sprint_id = s.id or (t.project_id is null and t.sprint_id = s.id))
+      and (${isSA ? "true" : `(
+        (t.project_id is not null and exists (select 1 from project_members pm where pm.project_id=t.project_id and pm.member_id='${actorId}'))
+        or (t.project_id is null and (
+          exists (select 1 from sprint_members sm where sm.sprint_id = t.sprint_id and sm.member_id='${actorId}')
+          or exists (select 1 from sprint_admins sa where sa.sprint_id = t.sprint_id and sa.member_id='${actorId}')
+        ))
+      )`})
   ) as task_total,
   (select count(*)::int from tasks t
-    join projects p on p.id=t.project_id
-    where p.sprint_id = s.id and t.deleted_at is null and t.stage='successfully_done'
-      and (${isSA ? "true" : `exists (select 1 from project_members pm where pm.project_id=p.id and pm.member_id='${actorId}')`})
+    left join projects p on p.id = t.project_id
+    where t.deleted_at is null and t.stage='successfully_done'
+      and (p.sprint_id = s.id or (t.project_id is null and t.sprint_id = s.id))
+      and (${isSA ? "true" : `(
+        (t.project_id is not null and exists (select 1 from project_members pm where pm.project_id=t.project_id and pm.member_id='${actorId}'))
+        or (t.project_id is null and (
+          exists (select 1 from sprint_members sm where sm.sprint_id = t.sprint_id and sm.member_id='${actorId}')
+          or exists (select 1 from sprint_admins sa where sa.sprint_id = t.sprint_id and sa.member_id='${actorId}')
+        ))
+      )`})
   ) as task_done
 `;
 
@@ -276,9 +291,18 @@ export async function createSprint(actor: Actor, input: unknown) {
     const end = data.ends_on;
     const status = data.status ?? "planning";
     if (status === "current") {
-      await c.query(`update sprints set status='planning', updated_at=now() where workspace_id=$1 and status='current' and deleted_at is null`, [
-        actor.workspaceId,
-      ]);
+      const existing = await maybeOne(
+        c,
+        `select id, name from sprints where workspace_id=$1 and status='current' and deleted_at is null`,
+        [actor.workspaceId],
+      );
+      if (existing) {
+        throw conflict(
+          `“${existing.name}” is already Current. Only one Current sprint can be active at a time.`,
+          "one_current_sprint",
+          { existing_id: existing.id, existing_name: existing.name },
+        );
+      }
     }
     const max = await one(c, `select coalesce(max(position),0)::int as n from sprints where workspace_id=$1 and deleted_at is null`, [
       actor.workspaceId,
@@ -384,10 +408,18 @@ export async function updateSprint(actor: Actor, sprintId: string, input: unknow
     }
 
     if (data.status === "current") {
-      await c.query(
-        `update sprints set status='planning', updated_at=now() where workspace_id=$1 and status='current' and id<>$2 and deleted_at is null`,
+      const existing = await maybeOne(
+        c,
+        `select id, name from sprints where workspace_id=$1 and status='current' and deleted_at is null and id<>$2`,
         [actor.workspaceId, sprintId],
       );
+      if (existing) {
+        throw conflict(
+          `“${existing.name}” is already Current. Only one Current sprint can be active at a time.`,
+          "one_current_sprint",
+          { existing_id: existing.id, existing_name: existing.name },
+        );
+      }
     }
 
     const managingId = included?.[0] ?? null;

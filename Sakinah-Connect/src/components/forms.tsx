@@ -6,13 +6,12 @@ import {
   CLASSIFICATIONS,
   PRIORITIES,
   PROJECT_STATUSES,
-  PROJECT_TYPES,
+  PROJECT_TYPE_MAX,
   type Classification,
   type Priority,
   type ProjectStatus,
-  type ProjectType,
 } from "@/lib/shared/constants";
-import { fmtDate } from "@/lib/shared/format";
+import { fmtDate, taskNumber } from "@/lib/shared/format";
 import { useSession, useToast } from "./providers";
 import { Chip, Field, Modal, Spinner } from "./ui";
 
@@ -40,28 +39,34 @@ export function NewProjectModal({
   const { t } = useT();
   const { error, toast } = useToast();
   const [name, setName] = useState("");
-  const [type, setType] = useState<ProjectType>("internal_software");
+  const [type, setType] = useState("");
   const [purpose, setPurpose] = useState("");
   const [sid, setSid] = useState(sprintId ?? "");
   const [sprints, setSprints] = useState<{ id: string; name: string; status: string }[]>([]);
   const [includedDepts, setIncludedDepts] = useState<{ id: string; name: string }[]>([]);
   const [deptId, setDeptId] = useState("");
+  const [collabDeptIds, setCollabDeptIds] = useState<string[]>([]);
   const [deptMembers, setDeptMembers] = useState<DeptMember[]>([]);
   const [memberRoles, setMemberRoles] = useState<MemberRoles>({});
   const [busy, setBusy] = useState(false);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const effectiveSprintId = sprintId || sid;
   const assignmentCount = Object.keys(memberRoles).length;
+  const rosterDeptIds = useMemo(
+    () => [deptId, ...collabDeptIds.filter((id) => id !== deptId)].filter(Boolean),
+    [deptId, collabDeptIds],
+  );
 
   useEffect(() => {
     if (open) {
       setName("");
-      setType("internal_software");
+      setType("");
       setPurpose("");
       setSid(sprintId ?? "");
       setFieldErr({});
       setIncludedDepts([]);
       setDeptId("");
+      setCollabDeptIds([]);
       setDeptMembers([]);
       setMemberRoles({});
       if (!sprintId) {
@@ -80,6 +85,7 @@ export function NewProjectModal({
     if (!open || !effectiveSprintId) {
       setIncludedDepts([]);
       setDeptId("");
+      setCollabDeptIds([]);
       return;
     }
     let cancelled = false;
@@ -89,11 +95,13 @@ export function NewProjectModal({
         const depts = r.participating_departments ?? [];
         setIncludedDepts(depts);
         setDeptId((prev) => (prev && depts.some((d) => d.id === prev) ? prev : depts[0]?.id ?? ""));
+        setCollabDeptIds((prev) => prev.filter((id) => depts.some((d) => d.id === id)));
       })
       .catch(() => {
         if (!cancelled) {
           setIncludedDepts([]);
           setDeptId("");
+          setCollabDeptIds([]);
         }
       });
     return () => {
@@ -102,13 +110,13 @@ export function NewProjectModal({
   }, [open, effectiveSprintId]);
 
   useEffect(() => {
-    if (!open || !deptId) {
+    if (!open || !rosterDeptIds.length) {
       setDeptMembers([]);
       setMemberRoles({});
       return;
     }
     let cancelled = false;
-    get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(deptId)}`)
+    get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(rosterDeptIds.join(","))}`)
       .then((r) => {
         if (cancelled) return;
         const items = r.items ?? [];
@@ -126,7 +134,7 @@ export function NewProjectModal({
     return () => {
       cancelled = true;
     };
-  }, [open, deptId]);
+  }, [open, rosterDeptIds.join(",")]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -154,6 +162,7 @@ export function NewProjectModal({
         purpose: purpose.trim(),
         sprint_id: effectiveSprintId,
         department_id: deptId,
+        collaborating_department_ids: collabDeptIds.filter((id) => id !== deptId),
         assignments,
         approve_direct: true,
       };
@@ -210,8 +219,17 @@ export function NewProjectModal({
         <Field label={t("projects.name")} required error={fieldErr.name}>
           <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus maxLength={160} />
         </Field>
-        <Field label={t("projects.department")} required error={fieldErr.department_id}>
-          <select value={deptId} onChange={(e) => setDeptId(e.target.value)} disabled={!includedDepts.length} required>
+        <Field label={t("projects.department")} required error={fieldErr.department_id} hint={t("projects.department_hint")}>
+          <select
+            value={deptId}
+            onChange={(e) => {
+              const next = e.target.value;
+              setDeptId(next);
+              setCollabDeptIds((prev) => prev.filter((id) => id !== next));
+            }}
+            disabled={!includedDepts.length}
+            required
+          >
             <option value="">{includedDepts.length ? t("projects.pick_department") : t("common.loading")}</option>
             {includedDepts.map((d) => (
               <option key={d.id} value={d.id}>
@@ -220,6 +238,36 @@ export function NewProjectModal({
             ))}
           </select>
         </Field>
+        {includedDepts.filter((d) => d.id !== deptId).length > 0 && (
+          <Field
+            label={t("projects.collaborating_departments")}
+            hint={t("projects.collaborating_departments_hint")}
+            error={fieldErr.collaborating_department_ids}
+          >
+            <div className="sprint-pick-list">
+              {includedDepts
+                .filter((d) => d.id !== deptId)
+                .map((d) => {
+                  const on = collabDeptIds.includes(d.id);
+                  return (
+                    <label key={d.id} className="sprint-pick-row">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setCollabDeptIds((prev) =>
+                            checked ? [...prev.filter((id) => id !== d.id), d.id] : prev.filter((id) => id !== d.id),
+                          );
+                        }}
+                      />
+                      <span>{d.name}</span>
+                    </label>
+                  );
+                })}
+            </div>
+          </Field>
+        )}
         {!!deptId && (
           <Field label={t("projects.members")} required error={fieldErr.assignments}>
             {!deptMembers.length ? (
@@ -270,14 +318,14 @@ export function NewProjectModal({
             )}
           </Field>
         )}
-        <Field label={t("projects.type_label")} required>
-          <select value={type} onChange={(e) => setType(e.target.value as ProjectType)}>
-            {PROJECT_TYPES.map((pt) => (
-              <option key={pt} value={pt}>
-                {t(`projects.type.${pt}`)}
-              </option>
-            ))}
-          </select>
+        <Field label={t("projects.type_label")} required error={fieldErr.type} hint={t("projects.type_hint")}>
+          <input
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+            required
+            maxLength={PROJECT_TYPE_MAX}
+            placeholder={t("projects.type_placeholder")}
+          />
         </Field>
         <Field label={t("projects.purpose")} required error={fieldErr.purpose}>
           <textarea rows={3} value={purpose} onChange={(e) => setPurpose(e.target.value)} required maxLength={500} />
@@ -289,7 +337,9 @@ export function NewProjectModal({
           <button
             type="submit"
             className="btn primary"
-            disabled={busy || !name.trim() || !purpose.trim() || !effectiveSprintId || !deptId || !assignmentCount}
+            disabled={
+              busy || !name.trim() || !type.trim() || !purpose.trim() || !effectiveSprintId || !deptId || !assignmentCount
+            }
           >
             {busy ? <Spinner /> : null}
             {t("common.create")}
@@ -312,11 +362,12 @@ export function EditProjectModal({
     id: string;
     name: string;
     purpose: string;
-    type: ProjectType;
+    type: string;
     status: string;
     version: number;
     sprint_id?: string;
     department_id?: string | null;
+    collaborating_departments?: { id: string; name: string }[] | null;
     completed_at?: string | null;
     archived_at?: string | null;
   } | null;
@@ -326,25 +377,31 @@ export function EditProjectModal({
   const { error, toast } = useToast();
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
-  const [type, setType] = useState<ProjectType>("internal_software");
+  const [type, setType] = useState("");
   const [status, setStatus] = useState<ProjectStatus>("planned");
   const [deptId, setDeptId] = useState("");
+  const [collabDeptIds, setCollabDeptIds] = useState<string[]>([]);
   const [includedDepts, setIncludedDepts] = useState<{ id: string; name: string }[]>([]);
   const [deptMembers, setDeptMembers] = useState<DeptMember[]>([]);
   const [memberRoles, setMemberRoles] = useState<MemberRoles>({});
   const [busy, setBusy] = useState(false);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const assignmentCount = Object.keys(memberRoles).length;
+  const rosterDeptIds = useMemo(
+    () => [deptId, ...collabDeptIds.filter((id) => id !== deptId)].filter(Boolean),
+    [deptId, collabDeptIds],
+  );
 
   // Seed once when the modal opens — do not reset on polling refreshes of `project`.
   useEffect(() => {
     if (!open || !project) return;
     setName(project.name ?? "");
     setPurpose(project.purpose ?? "");
-    setType((project.type as ProjectType) || "internal_software");
+    setType(project.type ?? "");
     const st = project.completed_at ? "active" : project.archived_at ? "paused" : (project.status as ProjectStatus);
     setStatus(PROJECT_STATUSES.includes(st as ProjectStatus) ? (st as ProjectStatus) : "planned");
     setDeptId(project.department_id ?? "");
+    setCollabDeptIds((project.collaborating_departments ?? []).map((d) => d.id));
     setMemberRoles({});
     setFieldErr({});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed only on open / project switch
@@ -368,6 +425,7 @@ export function EditProjectModal({
           if (currentDept && depts.some((d) => d.id === currentDept)) return currentDept;
           return depts[0]?.id || "";
         });
+        setCollabDeptIds((prev) => prev.filter((id) => depts.some((d) => d.id === id)));
       })
       .catch(() => {
         if (!cancelled) setIncludedDepts([]);
@@ -379,13 +437,13 @@ export function EditProjectModal({
   }, [open, project?.sprint_id]);
 
   useEffect(() => {
-    if (!open || !deptId) {
+    if (!open || !rosterDeptIds.length) {
       setDeptMembers([]);
       setMemberRoles({});
       return;
     }
     let cancelled = false;
-    get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(deptId)}`)
+    get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(rosterDeptIds.join(","))}`)
       .then((r) => {
         if (cancelled) return;
         const items = r.items ?? [];
@@ -408,7 +466,7 @@ export function EditProjectModal({
     return () => {
       cancelled = true;
     };
-  }, [open, deptId]);
+  }, [open, rosterDeptIds.join(",")]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -428,6 +486,7 @@ export function EditProjectModal({
         type,
         status,
         department_id: deptId || undefined,
+        collaborating_department_ids: collabDeptIds.filter((id) => id !== deptId),
         assignments,
       });
       toast(t("projects.saved"), "success");
@@ -452,17 +511,26 @@ export function EditProjectModal({
         <Field label={t("projects.purpose")} required error={fieldErr.purpose}>
           <textarea rows={3} value={purpose} onChange={(e) => setPurpose(e.target.value)} required maxLength={500} />
         </Field>
-        <Field label={t("projects.type_label")} required>
-          <select value={type} onChange={(e) => setType(e.target.value as ProjectType)}>
-            {PROJECT_TYPES.map((pt) => (
-              <option key={pt} value={pt}>
-                {t(`projects.type.${pt}`)}
-              </option>
-            ))}
-          </select>
+        <Field label={t("projects.type_label")} required error={fieldErr.type} hint={t("projects.type_hint")}>
+          <input
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+            required
+            maxLength={PROJECT_TYPE_MAX}
+            placeholder={t("projects.type_placeholder")}
+          />
         </Field>
-        <Field label={t("projects.department")} required error={fieldErr.department_id}>
-          <select value={deptId} onChange={(e) => setDeptId(e.target.value)} disabled={!includedDepts.length} required>
+        <Field label={t("projects.department")} required error={fieldErr.department_id} hint={t("projects.department_hint")}>
+          <select
+            value={deptId}
+            onChange={(e) => {
+              const next = e.target.value;
+              setDeptId(next);
+              setCollabDeptIds((prev) => prev.filter((id) => id !== next));
+            }}
+            disabled={!includedDepts.length}
+            required
+          >
             <option value="">{includedDepts.length ? t("projects.pick_department") : t("common.loading")}</option>
             {includedDepts.map((d) => (
               <option key={d.id} value={d.id}>
@@ -471,6 +539,36 @@ export function EditProjectModal({
             ))}
           </select>
         </Field>
+        {includedDepts.filter((d) => d.id !== deptId).length > 0 && (
+          <Field
+            label={t("projects.collaborating_departments")}
+            hint={t("projects.collaborating_departments_hint")}
+            error={fieldErr.collaborating_department_ids}
+          >
+            <div className="sprint-pick-list">
+              {includedDepts
+                .filter((d) => d.id !== deptId)
+                .map((d) => {
+                  const on = collabDeptIds.includes(d.id);
+                  return (
+                    <label key={d.id} className="sprint-pick-row">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setCollabDeptIds((prev) =>
+                            checked ? [...prev.filter((id) => id !== d.id), d.id] : prev.filter((id) => id !== d.id),
+                          );
+                        }}
+                      />
+                      <span>{d.name}</span>
+                    </label>
+                  );
+                })}
+            </div>
+          </Field>
+        )}
         {!!deptId && (
           <Field label={t("projects.members")} required error={fieldErr.assignments}>
             {!deptMembers.length ? (
@@ -695,12 +793,15 @@ export function NewTaskModal({
   onClose,
   projectId,
   milestoneId,
+  projectOptions,
   onCreated,
 }: {
   open: boolean;
   onClose: () => void;
   projectId?: string;
   milestoneId?: string;
+  /** When set (e.g. sprint projects), use this list instead of fetching all projects. */
+  projectOptions?: ProjectOpt[];
   onCreated?: (task: any) => void;
 }) {
   const { t } = useT();
@@ -720,6 +821,8 @@ export function NewTaskModal({
   const [useExpected, setUseExpected] = useState(true);
   const [busy, setBusy] = useState(false);
 
+  const projectOptionsKey = projectOptions?.map((p) => p.id).join(",") ?? "";
+
   useEffect(() => {
     if (!open) return;
     setTitle("");
@@ -729,13 +832,18 @@ export function NewTaskModal({
     setAssignee("");
     setDue("");
     setUseExpected(true);
-    setPid(projectId ?? "");
+    setPid(projectId ?? (projectOptions?.length === 1 ? projectOptions[0].id : ""));
     setMid(milestoneId ?? "");
     setAssignees([]);
-    if (!projectId) {
+    if (projectOptions?.length) {
+      setProjects(projectOptions);
+    } else if (!projectId) {
       get<{ items: ProjectOpt[] }>("/projects").then((r) => setProjects(r.items)).catch(() => setProjects([]));
+    } else {
+      setProjects([]);
     }
-  }, [open, projectId, milestoneId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, projectId, milestoneId, projectOptionsKey]);
 
   useEffect(() => {
     if (!open || !pid) {
@@ -743,17 +851,26 @@ export function NewTaskModal({
       setAssignees([]);
       return;
     }
-    get<{ project: { department_id?: string | null }; milestones: MilestoneOpt[] }>(`/projects/${pid}`)
+    get<{
+      project: {
+        department_id?: string | null;
+        collaborating_departments?: { id: string; name: string }[] | null;
+      };
+      milestones: MilestoneOpt[];
+    }>(`/projects/${pid}`)
       .then((r) => {
         setMilestones(r.milestones);
         if (milestoneId && r.milestones.some((m) => m.id === milestoneId)) setMid(milestoneId);
         else if (!r.milestones.some((m) => m.id === mid)) setMid(r.milestones[0]?.id ?? "");
-        const deptId = r.project?.department_id;
-        if (!deptId) {
+        const deptIds = [
+          r.project?.department_id,
+          ...(r.project?.collaborating_departments ?? []).map((d) => d.id),
+        ].filter(Boolean) as string[];
+        if (!deptIds.length) {
           setAssignees([]);
           return;
         }
-        return get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(deptId)}`).then((m) => {
+        return get<{ items: DeptMember[] }>(`/departments/members?ids=${encodeURIComponent(deptIds.join(","))}`).then((m) => {
           setAssignees(m.items);
           setAssignee((prev) => {
             if (prev && m.items.some((x) => x.id === prev)) return prev;
@@ -804,7 +921,7 @@ export function NewTaskModal({
   return (
     <Modal open={open} onClose={onClose} title={t("task.new")} wide>
       <form onSubmit={submit}>
-        {!projectId && (
+        {(!projectId || (projectOptions && projectOptions.length > 1)) && (
           <Field label={t("task.project")} required>
             <select value={pid} onChange={(e) => setPid(e.target.value)} required>
               <option value="">{t("common.select")}</option>
@@ -961,6 +1078,10 @@ export function CloseSprintModal({
   const [projectsBySprint, setProjectsBySprint] = useState<Record<string, ProjectOpt[]>>({});
   const [milestonesByProject, setMilestonesByProject] = useState<Record<string, MilestoneOpt[]>>({});
   const [membersBySprint, setMembersBySprint] = useState<Record<string, SprintMemberOpt[]>>({});
+  /** Task id currently showing the "create destination project" form (name is user-entered). */
+  const [createProjectTaskId, setCreateProjectTaskId] = useState<string | null>(null);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectPurpose, setNewProjectPurpose] = useState("");
   const defaultReason = t("sprints.rollover_reason_default");
 
   const applyPreview = (
@@ -1039,6 +1160,9 @@ export function CloseSprintModal({
     setProjectsBySprint({});
     setMilestonesByProject({});
     setMembersBySprint({});
+    setCreateProjectTaskId(null);
+    setNewProjectName("");
+    setNewProjectPurpose("");
     reloadPreview()
       .catch((err) => {
         error(err);
@@ -1047,6 +1171,12 @@ export function CloseSprintModal({
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per open
   }, [open, sprintId]);
+
+  const openCreateProjectForm = (task: ClosureTask) => {
+    setCreateProjectTaskId(task.id);
+    setNewProjectName(task.project_name || "");
+    setNewProjectPurpose((task.project_purpose || task.project_name || "").slice(0, 500));
+  };
 
   const loadProjects = async (sid: string, force = false) => {
     if (!sid || (!force && projectsBySprint[sid])) return;
@@ -1133,15 +1263,17 @@ export function CloseSprintModal({
   };
 
   const createReceivingProject = async (task: ClosureTask, destSprintId: string) => {
-    if (!destSprintId || !task.project_department_id || !meId) return;
+    const name = newProjectName.trim();
+    const purpose = newProjectPurpose.trim() || name;
+    if (!destSprintId || !task.project_department_id || !meId || !name) return;
     setBusy(true);
     try {
-      const created = await post<{ project: { id: string }; milestones: MilestoneOpt[] }>(
+      const created = await post<{ project: { id: string } }>(
         "/projects",
         {
-          name: `${task.project_name} · continued`,
+          name,
           type: "internal_software",
-          purpose: (task.project_purpose || task.project_name).slice(0, 500),
+          purpose: purpose.slice(0, 500),
           sprint_id: destSprintId,
           department_id: task.project_department_id,
           assignments: [{ member_id: meId, role: "owner" }],
@@ -1155,12 +1287,15 @@ export function CloseSprintModal({
         "/milestones",
         {
           project_id: projectId,
-          title: task.milestone_title || "Rollover",
-          outcome: "Work continued from the previous sprint.",
+          title: task.milestone_title || t("sprints.rollover_milestone_default"),
+          outcome: t("sprints.rollover_milestone_outcome"),
         },
         newKey(),
       );
       toast(t("sprints.rollover_project_created"), "success");
+      setCreateProjectTaskId(null);
+      setNewProjectName("");
+      setNewProjectPurpose("");
       await loadProjects(destSprintId, true);
       setMilestonesByProject((prev) => ({
         ...prev,
@@ -1371,7 +1506,7 @@ export function CloseSprintModal({
                 return (
                   <div key={task.id} className="panel stack" style={{ gap: 8, padding: 12 }}>
                     <div className="row gap8" style={{ alignItems: "center", flexWrap: "wrap" }}>
-                      <strong className="small">{task.key}</strong>
+                      <strong className="small">{taskNumber(task.key)}</strong>
                       <span className="small grow">{task.title}</span>
                       <Chip tone="gray">{t(`stage.${task.stage}` as any)}</Chip>
                       {task.due_date ? <span className="muted tiny">{fmtDate(task.due_date)}</span> : null}
@@ -1417,17 +1552,76 @@ export function CloseSprintModal({
                         </select>
                       </Field>
                     </div>
-                    {!!plan?.dest_sprint_id && !projects.length && (
+                    {!!plan?.dest_sprint_id && createProjectTaskId !== task.id && (
                       <div className="row gap8" style={{ alignItems: "center", flexWrap: "wrap" }}>
-                        <span className="muted tiny grow">{t("sprints.rollover_create_project_hint")}</span>
+                        <span className="muted tiny grow">
+                          {!projects.length
+                            ? t("sprints.rollover_create_project_hint")
+                            : t("sprints.rollover_create_another_project_hint")}
+                        </span>
                         <button
                           type="button"
                           className="btn"
                           disabled={busy || !task.project_department_id || !meId}
-                          onClick={() => createReceivingProject(task, plan.dest_sprint_id)}
+                          onClick={() => openCreateProjectForm(task)}
                         >
                           {t("sprints.rollover_create_project")}
                         </button>
+                      </div>
+                    )}
+                    {!!plan?.dest_sprint_id && createProjectTaskId === task.id && (
+                      <div className="panel stack" style={{ gap: 10, padding: 12 }}>
+                        <p className="muted tiny" style={{ margin: 0 }}>
+                          {t("sprints.rollover_name_project_hint")}
+                        </p>
+                        <Field label={t("projects.name")} required>
+                          <input
+                            value={newProjectName}
+                            onChange={(e) => setNewProjectName(e.target.value)}
+                            required
+                            autoFocus
+                            maxLength={160}
+                            placeholder={task.project_name || undefined}
+                          />
+                        </Field>
+                        <Field label={t("projects.purpose")} required>
+                          <textarea
+                            rows={2}
+                            value={newProjectPurpose}
+                            onChange={(e) => setNewProjectPurpose(e.target.value)}
+                            required
+                            maxLength={500}
+                          />
+                        </Field>
+                        <div className="row end gap8">
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={busy}
+                            onClick={() => {
+                              setCreateProjectTaskId(null);
+                              setNewProjectName("");
+                              setNewProjectPurpose("");
+                            }}
+                          >
+                            {t("common.cancel")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn primary"
+                            disabled={
+                              busy ||
+                              !newProjectName.trim() ||
+                              !newProjectPurpose.trim() ||
+                              !task.project_department_id ||
+                              !meId
+                            }
+                            onClick={() => createReceivingProject(task, plan.dest_sprint_id)}
+                          >
+                            {busy ? <Spinner /> : null}
+                            {t("sprints.rollover_create_project_confirm")}
+                          </button>
+                        </div>
                       </div>
                     )}
                     <Field label={t("sprints.rollover_dest_milestone")} required>

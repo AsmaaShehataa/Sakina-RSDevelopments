@@ -1,28 +1,177 @@
 "use client";
 import Link from "next/link";
-import { use, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Plus, UserPlus } from "lucide-react";
+import { use, useMemo, useState, type FormEvent } from "react";
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Hash,
+  ListTodo,
+  Loader,
+  Plus,
+  TrendingUp,
+  UserPlus,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { ApiError, useApi, post, patch, del, newKey } from "@/lib/client/api";
-import { useT } from "@/lib/client/i18n";
+import { useT, type Lang } from "@/lib/client/i18n";
 import { useCrumbs } from "@/components/shell";
 import { useConfirm, useSession, useToast } from "@/components/providers";
-import { CloseSprintModal, NewProjectModal } from "@/components/forms";
+import { CloseSprintModal, NewProjectModal, NewTaskModal } from "@/components/forms";
+import { SprintPlanningNotes } from "@/components/sprint-planning-notes";
+import { TaskViews } from "@/components/task-views";
 import { Chip, Empty, ErrorState, Field, Modal, ProgressLine, Spinner, Tabs, TaskProgress } from "@/components/ui";
-import { fmtDate } from "@/lib/shared/format";
+import { fmtDate, fmtDateLong, todayCairo } from "@/lib/shared/format";
+
+function sprintTimelinePct(startsOn?: string | null, endsOn?: string | null, tz = "Africa/Cairo") {
+  if (!startsOn || !endsOn) return null;
+  const start = startsOn.slice(0, 10);
+  const end = endsOn.slice(0, 10);
+  if (end <= start) return null;
+  const today = todayCairo(tz);
+  if (today <= start) return 0;
+  if (today >= end) return 100;
+  const s = Date.parse(`${start}T00:00:00Z`);
+  const e = Date.parse(`${end}T00:00:00Z`);
+  const n = Date.parse(`${today}T00:00:00Z`);
+  return Math.round(((n - s) / (e - s)) * 100);
+}
+
+function SprintProperties({
+  sprint,
+  taskTotal,
+  onOpenTasks,
+  lang,
+  tz,
+}: {
+  sprint: any;
+  taskTotal: number;
+  onOpenTasks: () => void;
+  lang: Lang;
+  tz: string;
+}) {
+  const { t } = useT();
+  const [expanded, setExpanded] = useState(true);
+  const pct = Number(sprint.completion_pct ?? 0);
+  const timeline = sprintTimelinePct(sprint.starts_on, sprint.ends_on, tz);
+  const sprintIdLabel = `${sprint.key_prefix || "SP"}-${String(sprint.position ?? 0).padStart(2, "0")}`;
+
+  return (
+    <div className="sprint-props">
+      {expanded && (
+        <div className="sprint-props-grid">
+          <div className="sprint-prop">
+            <span className="sprint-prop-label">
+              <Hash size={14} aria-hidden />
+              {t("sprint_props.id")}
+            </span>
+            <span className="sprint-prop-value mono">{sprintIdLabel}</span>
+          </div>
+          <div className="sprint-prop">
+            <span className="sprint-prop-label">
+              <Loader size={14} aria-hidden />
+              {t("sprint_props.status")}
+            </span>
+            <span className="sprint-prop-value">
+              <Chip tone={sprint.status === "current" ? "lime" : sprint.status === "planning" ? "blue" : "gray"}>
+                {t(`sprints.status.${sprint.status}`)}
+              </Chip>
+            </span>
+          </div>
+          <div className="sprint-prop sprint-prop-target">
+            <span className="sprint-prop-label">
+              <Crosshair size={14} aria-hidden />
+              {t("sprint_props.target")}
+            </span>
+            <span className="sprint-prop-value">
+              {sprint.description?.trim() ? (
+                <span className="sprint-target-text">{sprint.description.trim()}</span>
+              ) : (
+                <span className="muted">{t("sprint_props.no_target")}</span>
+              )}
+            </span>
+          </div>
+          <div className="sprint-prop sprint-prop-dates">
+            <span className="sprint-prop-label">
+              <CalendarDays size={14} aria-hidden />
+              {t("sprint_props.dates")}
+            </span>
+            <span className="sprint-prop-value sprint-prop-dates-value">
+              {sprint.starts_on || sprint.ends_on ? (
+                <>
+                  <span className="sprint-date-range">
+                    {sprint.starts_on ? fmtDateLong(sprint.starts_on, lang) : "–"}
+                    <span className="sprint-date-arrow" aria-hidden>
+                      →
+                    </span>
+                    {sprint.ends_on ? fmtDateLong(sprint.ends_on, lang) : "–"}
+                  </span>
+                  {timeline != null && (
+                    <span className="sprint-timeline" title={`${timeline}%`}>
+                      <span className="sprint-timeline-fill" style={{ width: `${timeline}%` }} />
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="muted">{t("sprints.no_dates")}</span>
+              )}
+            </span>
+          </div>
+          <div className="sprint-prop">
+            <span className="sprint-prop-label">
+              <ListTodo size={14} aria-hidden />
+              {t("sprint_props.total_tasks")}
+            </span>
+            <span className="sprint-prop-value">{taskTotal}</span>
+          </div>
+          <div className="sprint-prop">
+            <span className="sprint-prop-label">
+              <TrendingUp size={14} aria-hidden />
+              {t("sprint_props.completion")}
+            </span>
+            <span className="sprint-prop-value sprint-prop-completion">
+              <span className="sprint-completion-pct">{pct.toFixed(2)}%</span>
+              <span
+                className="sprint-completion-ring"
+                style={{ background: `conic-gradient(var(--lime-deep, #7ad62e) ${pct}%, var(--chip-gray-bg) 0)` }}
+                aria-hidden
+              />
+            </span>
+          </div>
+        </div>
+      )}
+      <div className="sprint-props-foot">
+        <button type="button" className="sprint-props-toggle" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+          {expanded ? t("sprint_props.hide") : t("sprint_props.show")}
+        </button>
+        <div className="sprint-props-relations">
+          <span className="sprint-props-relations-label">{t("sprint_props.relations")}</span>
+          <button type="button" className="sprint-props-relation" onClick={onOpenTasks}>
+            <ListTodo size={14} aria-hidden />
+            {t("sprint_props.n_tasks", { n: taskTotal })}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function SprintDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { t } = useT();
+  const { t, lang } = useT();
   const router = useRouter();
   const { session } = useSession();
   const { toast, error } = useToast();
   const confirm = useConfirm();
-  const [tab, setTab] = useState<"projects" | "members" | "progress" | "requests" | "details">("projects");
+  const tz = session?.workspace.timezone ?? "Africa/Cairo";
+  const [tab, setTab] = useState<"tasks" | "projects" | "members" | "progress" | "requests" | "details">("tasks");
   const [closeOpen, setCloseOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [projectOpen, setProjectOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -39,37 +188,48 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
     can_manage: boolean;
     can_delete: boolean;
   }>(`/sprints/${id}`);
+  const { data: sprintsList } = useApi<{ items: { id: string; name: string; status: string }[] }>("/sprints");
   const { data: requests, refresh: refreshRequests } = useApi<{ items: any[] }>(
     data?.can_manage ? `/project-requests?sprint_id=${id}` : null,
   );
+  const currentConflict = useMemo(() => {
+    if (status !== "current") return null;
+    const other = (sprintsList?.items ?? []).find((s) => s.status === "current" && s.id !== id);
+    return other ?? null;
+  }, [status, sprintsList?.items, id]);
 
   useCrumbs([
     { label: t("sprints.title"), href: "/sprints" },
     {
       label: data?.sprint?.name || t("sprints.title"),
-      href: tab === "projects" ? undefined : `/sprints/${id}`,
+      href: tab === "tasks" ? undefined : `/sprints/${id}`,
     },
-    ...(tab === "members"
-      ? [{ label: t("sprints.members") }]
-      : tab === "progress"
-        ? [{ label: t("sprints.progress_tab") }]
-        : tab === "details"
-          ? [{ label: t("sprints.details") }]
-          : tab === "requests"
-            ? [{ label: t("requests.title") }]
-            : []),
+    ...(tab === "projects"
+      ? [{ label: t("sprints.projects") }]
+      : tab === "members"
+        ? [{ label: t("sprints.members") }]
+        : tab === "progress"
+          ? [{ label: t("sprints.progress_tab") }]
+          : tab === "details"
+            ? [{ label: t("sprints.details") }]
+            : tab === "requests"
+              ? [{ label: t("requests.title") }]
+              : []),
   ]);
 
-  useEffect(() => {
-    if (!data?.sprint) return;
-    const s = data.sprint;
+  const openEdit = () => {
+    const s = data?.sprint;
+    if (!s) return;
+    // Seed once on open — do not re-sync from poll while the modal is open,
+    // or typed fields (Sprint Target, etc.) get wiped before Save.
     setName(s.name ?? "");
     setDescription(s.description ?? "");
     setPlanningNotes(s.planning_notes ?? "");
     setStartsOn(s.starts_on ? String(s.starts_on).slice(0, 10) : "");
     setEndsOn(s.ends_on ? String(s.ends_on).slice(0, 10) : "");
     setStatus(s.status === "current" || s.status === "closed" ? s.status : "planning");
-  }, [data?.sprint]);
+    setEditOpen(true);
+  };
 
   const roster = session?.members ?? [];
   const availableMembers = useMemo(() => {
@@ -120,6 +280,10 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    if (currentConflict) {
+      toast(t("sprints.one_current_exists", { name: currentConflict.name }), "error");
+      return;
+    }
     setBusy(true);
     try {
       await patch(`/sprints/${id}`, {
@@ -182,51 +346,61 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
   const s = data.sprint;
   const openSprint = s.status !== "closed";
   const manage = data.can_manage && openSprint;
+  const sprintProjects = (data.projects ?? []).map((p: { id: string; name: string; key_prefix?: string }) => ({
+    id: p.id,
+    name: p.name,
+    key_prefix: p.key_prefix ?? "",
+  }));
+  const sprintAssignees = (data.members ?? []).map((m: { id: string; display_name: string; role?: string | null }) => ({
+    id: m.id,
+    display_name: m.display_name,
+    role: m.role,
+  }));
 
   return (
     <div className="page stack" style={{ gap: 16 }}>
-      <div className="page-head row gap8" style={{ alignItems: "flex-start" }}>
+      <div className="page-head row gap8" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
         <div className="grow">
           <h1>{s.name}</h1>
-          <div className="page-sub row gap8">
-            <Chip tone={s.status === "current" ? "lime" : s.status === "planning" ? "blue" : "gray"}>
-              {t(`sprints.status.${s.status}`)}
-            </Chip>
-            <span>
-              {s.starts_on || s.ends_on
-                ? `${s.starts_on ? fmtDate(s.starts_on) : "–"} → ${s.ends_on ? fmtDate(s.ends_on) : "–"}`
-                : t("sprints.no_dates")}
-            </span>
-            {s.managing_department_name && <span className="muted">{s.managing_department_name}</span>}
-          </div>
         </div>
-        {manage && (
-          <button type="button" className="btn" onClick={() => setEditOpen(true)}>
-            {t("sprints.edit")}
-          </button>
-        )}
-        {manage && (
-          <button type="button" className="btn primary" onClick={() => setProjectOpen(true)}>
-            <Plus size={14} /> {t("projects.new")}
-          </button>
-        )}
-        {data.can_manage && s.status === "current" && (
-          <button type="button" className="btn" onClick={() => setCloseOpen(true)}>
-            {t("sprints.close")}
-          </button>
-        )}
-        {data.can_delete && (
-          <button type="button" className="btn" disabled={busy} onClick={remove}>
-            {t("sprints.delete")}
-          </button>
-        )}
+        <div className="row gap8" style={{ flexWrap: "wrap" }}>
+          {manage && (
+            <button type="button" className="btn" onClick={openEdit}>
+              {t("sprints.edit")}
+            </button>
+          )}
+          {manage && (
+            <button type="button" className="btn primary" onClick={() => setProjectOpen(true)}>
+              <Plus size={14} /> {t("projects.new")}
+            </button>
+          )}
+          {data.can_manage && s.status === "current" && (
+            <button type="button" className="btn" onClick={() => setCloseOpen(true)}>
+              {t("sprints.close")}
+            </button>
+          )}
+          {data.can_delete && (
+            <button type="button" className="btn" disabled={busy} onClick={remove}>
+              {t("sprints.delete")}
+            </button>
+          )}
+        </div>
       </div>
+
+      <SprintProperties
+        sprint={s}
+        taskTotal={s.task_total ?? 0}
+        onOpenTasks={() => setTab("tasks")}
+        lang={lang}
+        tz={tz}
+      />
 
       <Tabs
         label={t("sprints.title")}
         value={tab}
         onChange={setTab}
         tabs={[
+          { id: "tasks", label: t("sprints.tasks") },
           { id: "projects", label: t("sprints.projects") },
           { id: "members", label: t("sprints.members") },
           { id: "progress", label: t("sprints.progress_tab") },
@@ -235,8 +409,72 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
         ]}
       />
 
+      {tab === "tasks" && (
+        <div className="stack" style={{ gap: 28 }}>
+          <div className="row end">
+            {openSprint && (
+              <button type="button" className="btn primary" onClick={() => setNewTaskOpen(true)} disabled={!sprintProjects.length}>
+                <Plus size={14} /> {t("task.new")}
+              </button>
+            )}
+          </div>
+          <TaskViews
+            key={`sprint-tasks-${id}`}
+            query={`sprint_id=${encodeURIComponent(id)}&limit=500&sort=updated`}
+            defaultView="list"
+            views={["list"]}
+            showSelector={false}
+            listGroupBy="stage"
+            groupModes={["stage", "assignee", "project"]}
+            notionToolbar
+            defaultPropsVisible={{ sprint: true }}
+            propertyKeys={[
+              "assignee",
+              "collaborators",
+              "due",
+              "estimate",
+              "urgency",
+              "project",
+              "sprint",
+              "subtasks",
+              "status",
+            ]}
+            filterFields={["project", "status", "assignee"]}
+            assignees={sprintAssignees}
+            onRefresh={refresh}
+            emptyAction={
+              openSprint && sprintProjects.length ? (
+                <button type="button" className="btn primary" onClick={() => setNewTaskOpen(true)}>
+                  <Plus size={14} /> {t("task.new")}
+                </button>
+              ) : undefined
+            }
+          />
+          <SprintPlanningNotes
+            sprintId={id}
+            notes={s.planning_notes ?? ""}
+            canEdit={!!manage}
+            onSaved={refresh}
+          />
+          <NewTaskModal
+            open={newTaskOpen}
+            onClose={() => setNewTaskOpen(false)}
+            projectId={sprintProjects.length === 1 ? sprintProjects[0].id : undefined}
+            projectOptions={sprintProjects}
+            onCreated={() => refresh()}
+          />
+        </div>
+      )}
+
       {tab === "projects" && (
         <div className="stack" style={{ gap: 14 }}>
+          {manage && !!data.projects?.length && (
+            <div className="row end">
+              <button type="button" className="btn primary" onClick={() => setProjectOpen(true)}>
+                <Plus size={14} /> {t("projects.new")}
+              </button>
+            </div>
+          )}
           {!data.projects?.length ? (
             <Empty
               title={t("sprints.no_projects")}
@@ -254,7 +492,11 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
               {data.projects.map((p: any) => (
                 <Link key={p.id} href={`/projects/${p.id}`} className="card project-card">
                   <div className="row gap8" style={{ marginBottom: 8 }}>
-                    <Chip tone={p.type === "automation" ? "purple" : "blue"}>{t(`projects.type.${p.type}`)}</Chip>
+                    <Chip tone={p.type === "automation" ? "purple" : "blue"}>
+                      {p.type === "internal_software" || p.type === "automation"
+                        ? t(`projects.type.${p.type}`)
+                        : p.type}
+                    </Chip>
                     <Chip tone={p.status === "active" ? "green" : p.status === "paused" ? "amber" : "gray"}>
                       {t(`projects.status.${p.completed_at ? "completed" : p.status}`)}
                     </Chip>
@@ -333,14 +575,12 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
               {s.description?.trim() || t("sprints.no_description")}
             </p>
           </div>
-          {data.can_manage && (
-            <div className="panel" style={{ padding: 14 }}>
-              <strong className="small">{t("sprints.planning_notes")}</strong>
-              <p className="muted small" style={{ margin: "8px 0 0", whiteSpace: "pre-wrap" }}>
-                {s.planning_notes?.trim() || t("sprints.no_planning_notes")}
-              </p>
-            </div>
-          )}
+          <div className="panel" style={{ padding: 14 }}>
+            <strong className="small">{t("sprints.planning_notes")}</strong>
+            <p className="muted small" style={{ margin: "8px 0 0", whiteSpace: "pre-wrap" }}>
+              {s.planning_notes?.trim() || t("sprints.no_planning_notes")}
+            </p>
+          </div>
           <div className="panel" style={{ padding: 14 }}>
             <div className="stack" style={{ gap: 6 }}>
               <div className="row gap8">
@@ -432,37 +672,134 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
         </div>
       )}
 
-      <Modal open={editOpen} onClose={() => setEditOpen(false)} title={t("sprints.edit")} subtitle={s.name}>
-        <form onSubmit={save} className="stack" style={{ gap: 12 }}>
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title={t("sprints.edit")} subtitle={s.name} wide>
+        <form onSubmit={save} className="sprint-edit-form">
           <Field label={t("sprints.name")} required>
             <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={160} />
           </Field>
-          <Field label={t("sprints.description")}>
-            <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
-          </Field>
-          <Field label={t("sprints.planning_notes")}>
-            <textarea rows={3} value={planningNotes} onChange={(e) => setPlanningNotes(e.target.value)} />
-          </Field>
-          <div className="sprint-date-row">
-            <Field label={t("sprints.starts")} required>
-              <input type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} required />
-            </Field>
-            <Field label={t("sprints.ends")} required>
-              <input type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} required min={startsOn || undefined} />
-            </Field>
+
+          <div className="sprint-edit-props">
+            <div className="sprint-edit-prop">
+              <span className="sprint-edit-prop-label">
+                <Hash size={14} aria-hidden />
+                {t("sprint_props.id")}
+              </span>
+              <span className="sprint-edit-prop-value mono">
+                {`${s.key_prefix || "SP"}-${String(s.position ?? 0).padStart(2, "0")}`}
+              </span>
+            </div>
+            <div className="sprint-edit-prop">
+              <span className="sprint-edit-prop-label">
+                <Loader size={14} aria-hidden />
+                {t("sprint_props.status")}
+              </span>
+              <span className="sprint-edit-prop-value">
+                <select
+                  className="sprint-edit-select"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as "planning" | "current" | "closed")}
+                >
+                  <option value="planning">{t("sprints.status.planning")}</option>
+                  <option value="current">{t("sprints.status.current")}</option>
+                  <option value="closed">{t("sprints.status.closed")}</option>
+                </select>
+              </span>
+            </div>
+            <div className="sprint-edit-prop sprint-edit-prop-target">
+              <span className="sprint-edit-prop-label">
+                <Crosshair size={14} aria-hidden />
+                {t("sprint_props.target")}
+              </span>
+              <span className="sprint-edit-prop-value">
+                <input
+                  className="sprint-edit-target-input"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={t("sprint_props.no_target")}
+                  aria-label={t("sprint_props.target")}
+                  maxLength={2000}
+                />
+              </span>
+            </div>
+            <div className="sprint-edit-prop sprint-edit-prop-dates">
+              <span className="sprint-edit-prop-label">
+                <CalendarDays size={14} aria-hidden />
+                {t("sprint_props.dates")}
+              </span>
+              <span className="sprint-edit-prop-value sprint-edit-dates">
+                <input type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} required />
+                <span className="sprint-date-arrow" aria-hidden>
+                  →
+                </span>
+                <input
+                  type="date"
+                  value={endsOn}
+                  onChange={(e) => setEndsOn(e.target.value)}
+                  required
+                  min={startsOn || undefined}
+                />
+              </span>
+            </div>
+            <div className="sprint-edit-prop">
+              <span className="sprint-edit-prop-label">
+                <ListTodo size={14} aria-hidden />
+                {t("sprint_props.total_tasks")}
+              </span>
+              <span className="sprint-edit-prop-value muted">{s.task_total ?? 0}</span>
+            </div>
+            <div className="sprint-edit-prop">
+              <span className="sprint-edit-prop-label">
+                <TrendingUp size={14} aria-hidden />
+                {t("sprint_props.completion")}
+              </span>
+              <span className="sprint-edit-prop-value sprint-prop-completion">
+                <span className="sprint-completion-pct">{Number(s.completion_pct ?? 0).toFixed(2)}%</span>
+                <span
+                  className="sprint-completion-ring"
+                  style={{
+                    background: `conic-gradient(var(--lime-deep, #7ad62e) ${Number(s.completion_pct ?? 0)}%, var(--chip-gray-bg) 0)`,
+                  }}
+                  aria-hidden
+                />
+              </span>
+            </div>
           </div>
+
           {startsOn && endsOn && endsOn < startsOn && (
             <p className="muted tiny" style={{ color: "var(--danger, #b42318)" }}>
               {t("sprints.ends_before_starts")}
             </p>
           )}
-          <Field label={t("sprints.type")}>
-            <select value={status} onChange={(e) => setStatus(e.target.value as "planning" | "current" | "closed")}>
-              <option value="planning">{t("sprints.status.planning")}</option>
-              <option value="current">{t("sprints.status.current")}</option>
-              <option value="closed">{t("sprints.status.closed")}</option>
-            </select>
+          {currentConflict ? (
+            <div className="stack" style={{ gap: 8 }}>
+              <p className="muted tiny" style={{ color: "var(--danger, #b42318)", margin: 0 }}>
+                {t("sprints.one_current_exists", { name: currentConflict.name })}
+              </p>
+              <p className="muted tiny" style={{ margin: 0 }}>
+                {t("sprints.one_current_choose_edit")}
+              </p>
+              <div className="sprint-type-actions">
+                <button
+                  type="button"
+                  className="sprint-type-action planning"
+                  onClick={() => setStatus("planning")}
+                  aria-label={t("sprints.use_planning")}
+                >
+                  <span className="sprint-type-action-icon" aria-hidden>
+                    <CalendarDays size={20} strokeWidth={2.25} />
+                  </span>
+                  {t("sprints.status.planning")}
+                </button>
+              </div>
+            </div>
+          ) : status === "current" ? (
+            <p className="muted tiny">{t("sprints.one_current_only")}</p>
+          ) : null}
+
+          <Field label={t("sprints.planning_notes")}>
+            <textarea rows={3} value={planningNotes} onChange={(e) => setPlanningNotes(e.target.value)} />
           </Field>
+
           <div className="row end gap8">
             <button type="button" className="btn" onClick={() => setEditOpen(false)}>
               {t("common.cancel")}
@@ -470,7 +807,7 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
             <button
               type="submit"
               className="btn primary"
-              disabled={busy || !name.trim() || !startsOn || !endsOn || endsOn < startsOn}
+              disabled={busy || !name.trim() || !startsOn || !endsOn || endsOn < startsOn || !!currentConflict}
             >
               {t("common.save")}
             </button>

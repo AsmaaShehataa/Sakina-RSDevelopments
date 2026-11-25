@@ -45,10 +45,57 @@ async function uniquePrefix(c: PoolClient, workspaceId: string, wanted: string) 
   return candidate;
 }
 
+async function assertDeptInSprint(c: PoolClient, sprintId: string, departmentId: string, field = "department_id") {
+  const inSprint = await maybeOne(
+    c,
+    `select 1 from sprints s
+      where s.id=$1 and (
+        s.managing_department_id=$2
+        or exists (
+          select 1 from sprint_participating_departments spd
+           where spd.sprint_id=s.id and spd.department_id=$2
+        )
+      )`,
+    [sprintId, departmentId],
+  );
+  if (!inSprint) throw invalid("Choose a department included in this sprint.", { fields: { [field]: "Not in this sprint" } });
+}
+
+/** Normalize collaborating depts: unique, exclude owner, each must be on the sprint. */
+async function resolveCollaboratingDepartments(
+  c: PoolClient,
+  sprintId: string,
+  owningDepartmentId: string,
+  rawIds: string[] | undefined,
+): Promise<string[]> {
+  const ids = [...new Set((rawIds ?? []).filter((id) => id && id !== owningDepartmentId))];
+  for (const id of ids) {
+    await assertDeptInSprint(c, sprintId, id, "collaborating_department_ids");
+  }
+  return ids;
+}
+
+async function replaceCollaboratingDepartments(c: PoolClient, projectId: string, departmentIds: string[]) {
+  await c.query(`delete from project_participating_departments where project_id=$1`, [projectId]);
+  for (const departmentId of departmentIds) {
+    await c.query(
+      `insert into project_participating_departments (project_id, department_id) values ($1,$2) on conflict do nothing`,
+      [projectId, departmentId],
+    );
+  }
+}
+
 export async function createProject(actor: Actor, input: unknown, opts: { sample?: boolean } = {}) {
   const d = parse(projectCreateSchema, input);
   return tx(async (c) => {
-    const { assertSprintOpen, addProjectMember, isSupervisingAdmin, requireSprintMember, ensureSprintMembership } = await import("../authz");
+    const {
+      assertSprintOpen,
+      addProjectMember,
+      assertEligibleProjectMember,
+      isSupervisingAdmin,
+      requireSprintMember,
+      ensureSprintMembership,
+    } = await import("../authz");
     const { isSuperAdmin } = await import("../../shared/roles");
     await assertSprintOpen(c, d.sprint_id);
     const supervising = (await isSupervisingAdmin(c, actor, d.sprint_id)) || isSuperAdmin(actor.role);
@@ -60,21 +107,8 @@ export async function createProject(actor: Actor, input: unknown, opts: { sample
     // Supervising admins / Super Admin may create even if not yet listed as sprint_members.
     if (!isSuperAdmin(actor.role)) await requireSprintMember(c, actor, d.sprint_id);
     else await ensureSprintMembership(c, d.sprint_id, actor.id);
-    await assertAssignable(c, actor.workspaceId, d.assignee_id);
-    const inSprint = await maybeOne(
-      c,
-      `select 1 from sprints s
-        where s.id=$1 and (
-          s.managing_department_id=$2
-          or exists (
-            select 1 from sprint_participating_departments spd
-             where spd.sprint_id=s.id and spd.department_id=$2
-          )
-        )`,
-      [d.sprint_id, d.department_id],
-    );
-    if (!inSprint)
-      throw invalid("Choose a department included in this sprint.", { fields: { department_id: "Not in this sprint" } });
+    await assertDeptInSprint(c, d.sprint_id, d.department_id);
+    const collabIds = await resolveCollaboratingDepartments(c, d.sprint_id, d.department_id, d.collaborating_department_ids);
     let prefix: string;
     if (d.key_prefix) {
       if (await maybeOne(c, `select 1 from projects where workspace_id=$1 and key_prefix=$2`, [actor.workspaceId, d.key_prefix]))
@@ -104,23 +138,28 @@ export async function createProject(actor: Actor, input: unknown, opts: { sample
         actor.id,
       ],
     );
+    await replaceCollaboratingDepartments(c, p.id, collabIds);
+    if (d.assignee_id) await assertAssignable(c, actor.workspaceId, d.assignee_id, { projectId: p.id });
     const assignments = d.assignments ?? [];
     const assignedIds = new Set<string>();
     if (assignments.length) {
       // Creator remains an owner so the project always has one.
       await addProjectMember(c, p.id, actor.id, "owner");
       for (const a of assignments) {
+        await assertEligibleProjectMember(c, p.id, a.member_id);
         await addProjectMember(c, p.id, a.member_id, a.role);
         assignedIds.add(a.member_id);
       }
     } else {
       const owners = d.owner_ids?.length ? d.owner_ids : [actor.id];
       for (const oid of owners) {
+        if (oid !== actor.id) await assertEligibleProjectMember(c, p.id, oid);
         await addProjectMember(c, p.id, oid, "owner");
         assignedIds.add(oid);
       }
     }
     if (d.assignee_id) {
+      await assertEligibleProjectMember(c, p.id, d.assignee_id);
       await addProjectMember(c, p.id, d.assignee_id, "member");
       assignedIds.add(d.assignee_id);
     }
@@ -146,6 +185,7 @@ export async function createProject(actor: Actor, input: unknown, opts: { sample
         key_prefix: p.key_prefix,
         sprint_id: d.sprint_id,
         department_id: d.department_id,
+        collaborating_department_ids: collabIds,
         assignments: assignments.length,
       },
       note: d.approve_direct ? "Direct create+approve by supervising administrator" : null,
@@ -157,34 +197,31 @@ export async function createProject(actor: Actor, input: unknown, opts: { sample
 export async function updateProject(actor: Actor, id: string, input: unknown) {
   const d = parse(projectUpdateSchema, input);
   return tx(async (c) => {
-    const { requireProjectAdministrator, assertProjectSprintOpen } = await import("../authz");
+    const { requireProjectAdministrator, assertProjectSprintOpen, addProjectMember, assertEligibleProjectMember } = await import("../authz");
     const allowArchivedStatusEdit = false;
     const p = await lockProject(c, actor, id, { allowArchived: allowArchivedStatusEdit });
     await requireProjectAdministrator(c, actor, id);
     await assertProjectSprintOpen(c, id);
     checkVersion(p.version, d.expected_version, "project");
-    if (d.assignee_id !== undefined) await assertAssignable(c, actor.workspaceId, d.assignee_id);
+    const nextOwnerDept = d.department_id ?? (p.department_id as string);
     if (d.department_id !== undefined) {
-      const inSprint = await maybeOne(
-        c,
-        `select 1 from sprints s
-          where s.id=$1 and (
-            s.managing_department_id=$2
-            or exists (
-              select 1 from sprint_participating_departments spd
-               where spd.sprint_id=s.id and spd.department_id=$2
-            )
-          )`,
-        [p.sprint_id, d.department_id],
-      );
-      if (!inSprint)
-        throw invalid("Choose a department included in this sprint.", { fields: { department_id: "Not in this sprint" } });
+      await assertDeptInSprint(c, p.sprint_id, d.department_id);
+    }
+    let collabIds: string[] | undefined;
+    if (d.collaborating_department_ids !== undefined || d.department_id !== undefined) {
+      const raw =
+        d.collaborating_department_ids !== undefined
+          ? d.collaborating_department_ids
+          : (
+              await q(c, `select department_id from project_participating_departments where project_id=$1`, [id])
+            ).map((r) => r.department_id as string);
+      collabIds = await resolveCollaboratingDepartments(c, p.sprint_id, nextOwnerDept, raw);
     }
     if (d.current_milestone_id) {
       const m = await maybeOne(c, `select 1 from milestones where id=$1 and project_id=$2 and deleted_at is null`, [d.current_milestone_id, id]);
       if (!m) throw invalid("That milestone does not belong to this project.", { fields: { current_milestone_id: "Invalid milestone" } });
     }
-    const { expected_version: _v, assignments, ...fields } = d;
+    const { expected_version: _v, assignments, collaborating_department_ids: _c, ...fields } = d;
     const dbFields: Record<string, any> = { ...fields };
     if (fields.context_links !== undefined) dbFields.context_links = JSON.stringify(fields.context_links);
     const df = diff(p, fields);
@@ -198,9 +235,16 @@ export async function updateProject(actor: Actor, id: string, input: unknown) {
         [id, ...Object.values(dbFields)],
       );
     }
+    if (collabIds) {
+      await replaceCollaboratingDepartments(c, id, collabIds);
+      if (!df.changed) {
+        row = await one(c, `update projects set version=version+1, updated_at=now() where id=$1 returning *`, [id]);
+      }
+    }
+    if (d.assignee_id !== undefined) await assertAssignable(c, actor.workspaceId, d.assignee_id, { projectId: id });
     if (assignments?.length) {
-      const { addProjectMember } = await import("../authz");
       for (const a of assignments) {
+        await assertEligibleProjectMember(c, id, a.member_id);
         await addProjectMember(c, id, a.member_id, a.role, { ensureSprint: true });
       }
       await notify(c, {
@@ -213,14 +257,14 @@ export async function updateProject(actor: Actor, id: string, input: unknown) {
         dedupe: `project-assign-update:${id}:${assignments.map((a) => a.member_id).sort().join(",")}:${row.version}`,
       });
     }
-    if (df.changed || assignments?.length) {
+    if (df.changed || assignments?.length || collabIds) {
       await logActivity(c, actor, {
         action: "project.updated",
         entityType: "project",
         entityId: id,
         projectId: id,
         oldValues: df.oldValues,
-        newValues: { ...df.newValues, assignments },
+        newValues: { ...df.newValues, assignments, collaborating_department_ids: collabIds },
       });
     }
     return row;

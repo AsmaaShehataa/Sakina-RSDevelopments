@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bell, Building2, ChevronRight, FolderKanban, Globe, LayoutDashboard, ListChecks, LogOut, MessageSquareText, Search, Settings as SettingsIcon, Sun, Timer, X } from "lucide-react";
+import { Bell, Building2, CalendarDays, CheckSquare, ChevronRight, FolderKanban, FolderLock, Globe, LayoutDashboard, ListChecks, LogOut, NotebookPen, Presentation, Search, Settings as SettingsIcon, Sun, Timer, X } from "lucide-react";
 import { useT } from "@/lib/client/i18n";
 import { api, get, post, useApi, useDebounced, invalidateAll } from "@/lib/client/api";
 import { Avatar, Menu, Spinner, StageChip } from "./ui";
@@ -118,11 +118,14 @@ function Bell_() {
   const { session, refresh } = useSession();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const { data, refresh: reload } = useApi<{ items: any[]; unread: number }>("/notifications", { poll: 10_000 });
   const ref = useRef<HTMLDivElement>(null);
   const { error } = useToast();
   const unread = data?.unread ?? session?.badges.notifications_unread ?? 0;
   const preview = (data?.items ?? []).slice(0, 8);
+
+  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!open) return;
@@ -166,7 +169,7 @@ function Bell_() {
     <div className="bell" ref={ref}>
       <button className="icon-btn" onClick={toggle} aria-label={t("notifications.title")} aria-expanded={open}>
         <Bell size={16} />
-        {unread > 0 && <span className="dot" />}
+        {mounted && unread > 0 && <span className="dot" />}
       </button>
       {open && (
         <div className="bell-pop" role="dialog" aria-label={t("notifications.title")}>
@@ -212,17 +215,24 @@ const ADMIN_NAV = [
   { href: "/departments", key: "nav.departments", icon: Building2 },
   { href: "/sprints", key: "nav.sprints", icon: Timer },
   { href: "/projects", key: "nav.projects", icon: FolderKanban },
-  { href: "/reviews", key: "nav.reviews", icon: MessageSquareText },
-  { href: "/notifications", key: "nav.notifications", icon: Bell },
+  { href: "/tasks", key: "nav.tasks", icon: CheckSquare },
+  { href: "/whiteboards", key: "nav.whiteboards", icon: Presentation },
   { href: "/today", key: "nav.today", icon: Sun },
 ];
 const USER_NAV = [
   { href: "/today", key: "nav.today", icon: Sun },
   { href: "/sprints", key: "nav.sprints", icon: Timer },
   { href: "/projects", key: "nav.projects", icon: FolderKanban },
+  { href: "/tasks", key: "nav.tasks", icon: CheckSquare },
+  { href: "/whiteboards", key: "nav.whiteboards", icon: Presentation },
   { href: "/my-work", key: "nav.my_work", icon: ListChecks },
-  { href: "/reviews", key: "nav.reviews", icon: MessageSquareText },
-  { href: "/notifications", key: "nav.notifications", icon: Bell },
+];
+
+const MY_SPACE_NAV = [
+  { href: "/my-space/private-projects", key: "nav.private_projects", icon: FolderLock },
+  { href: "/my-space/tasks", key: "nav.my_space_tasks", icon: CheckSquare },
+  { href: "/my-space/notes", key: "nav.notes", icon: NotebookPen },
+  { href: "/my-space/planning", key: "nav.planning", icon: CalendarDays },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -256,8 +266,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = navReady && session ? (isAdmin ? ADMIN_NAV : USER_NAV) : USER_NAV;
   const isActive = (href: string) => pathname === href || (href !== "/today" && href !== "/admin" && pathname.startsWith(href));
   const me = session?.me;
-  const ready = session?.badges.reviews_ready ?? 0;
-  const notifUnread = session?.badges.notifications_unread ?? 0;
 
   const sidebar = (
     <aside className={`sidebar${drawer ? " open" : ""}`} aria-label="Main">
@@ -269,18 +277,35 @@ export function AppShell({ children }: { children: ReactNode }) {
         </button>
       </div>
       <nav className="nav">
-        {nav.map((n) => (
-          <Link key={n.href} href={n.href} className={`nav-item${isActive(n.href) ? " active" : ""}`} aria-current={isActive(n.href) ? "page" : undefined}>
-            <n.icon size={16} />
-            <span className="grow">{t(n.key)}</span>
-            {n.href === "/reviews" && ready > 0 && <span className="nav-badge" aria-label={t("nav.reviews_badge", { n: ready })}>{ready}</span>}
-            {n.href === "/notifications" && notifUnread > 0 && (
-              <span className="nav-badge" aria-label={t("nav.notifications_badge", { n: notifUnread })}>
-                {notifUnread > 99 ? "99+" : notifUnread}
-              </span>
-            )}
-          </Link>
-        ))}
+        <div className="nav-section">
+          <div className="nav-workspace nav-section-heading">
+            <span className="nav-workspace-label">{t("nav.sakinah_workspace")}</span>
+          </div>
+          {nav.map((n) => (
+            <Link key={n.href} href={n.href} className={`nav-item${isActive(n.href) ? " active" : ""}`} aria-current={isActive(n.href) ? "page" : undefined}>
+              <n.icon size={16} />
+              <span className="grow">{t(n.key)}</span>
+            </Link>
+          ))}
+        </div>
+        <div className="nav-section">
+          <div className="nav-workspace nav-section-heading">
+            <span className="nav-workspace-label">{t("nav.my_space")}</span>
+          </div>
+          {MY_SPACE_NAV.map((n) => (
+            <Link key={n.href} href={n.href} className={`nav-item${isActive(n.href) ? " active" : ""}`} aria-current={isActive(n.href) ? "page" : undefined}>
+              <n.icon size={16} />
+              <span className="grow">{t(n.key)}</span>
+            </Link>
+          ))}
+        </div>
+        <Link
+          href="/team-space"
+          className={`nav-workspace${isActive("/team-space") ? " active" : ""}`}
+          aria-current={isActive("/team-space") ? "page" : undefined}
+        >
+          <span className="nav-workspace-label">{t("nav.team_space")}</span>
+        </Link>
       </nav>
       <div className="sidebar-foot">
         <Link href="/settings" className={`nav-item${isActive("/settings") ? " active" : ""}`}>

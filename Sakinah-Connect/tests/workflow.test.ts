@@ -21,7 +21,10 @@ describe("3. Hierarchy validation", () => {
   it("rejects a milestone from another project and unknown parents", async () => {
     const fx = await fixture();
     const a = await world(fx, { prefix: "AA" });
+    await pool().query(`update sprints set status='planning' where id=$1`, [a.sprint.id]);
     const b = await world(fx, { prefix: "BB" });
+    await pool().query(`update sprints set status='planning' where id=$1`, [b.sprint.id]);
+    await pool().query(`update sprints set status='current' where id=$1`, [a.sprint.id]);
     const e = await rejects(createTask(fx.engineer, { project_id: a.project.id, milestone_id: b.milestone.id, title: "Crossed wires" }));
     expect(e.status).toBe(422);
     const e2 = await rejects(createTask(fx.engineer, { project_id: a.project.id, milestone_id: "00000000-0000-4000-8000-000000000000", title: "Orphan" }));
@@ -297,10 +300,10 @@ describe("Duplicate, blockers and bulk", () => {
     const w = await world(fx);
     const a = await makeTask(fx, w, { title: "A" });
     const b = await makeTask(fx, w, { title: "B" });
-    const e = await rejects(bulkTasks(fx.engineer, { action: "priority", priority: 5, items: [{ id: a.id, expected_version: a.version }, { id: b.id, expected_version: b.version + 5 }] }));
+    const e = await rejects(bulkTasks(fx.owner, { action: "priority", priority: 5, items: [{ id: a.id, expected_version: a.version }, { id: b.id, expected_version: b.version + 5 }] }));
     expect(e.code).toBe("conflict");
     expect((await fresh(a.id)).priority).toBe(3);
-    const ok = await bulkTasks(fx.engineer, { action: "priority", priority: 5, items: [{ id: a.id, expected_version: a.version }, { id: b.id, expected_version: b.version }] });
+    const ok = await bulkTasks(fx.owner, { action: "priority", priority: 5, items: [{ id: a.id, expected_version: a.version }, { id: b.id, expected_version: b.version }] });
     expect(ok.count).toBe(2);
     expect((await fresh(b.id)).priority).toBe(5);
   });

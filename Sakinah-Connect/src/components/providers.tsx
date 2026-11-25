@@ -17,7 +17,14 @@ export type Member = {
   last_login_at: string | null;
 };
 export type Session = {
-  me: Member & { preferences: { language?: "en" | "ar"; preferred_view?: string; notifications?: Record<string, boolean> } };
+  me: Member & {
+    preferences: {
+      language?: "en" | "ar";
+      preferred_view?: string;
+      planner_provider?: "google" | "outlook" | "sakinah" | null;
+      notifications?: Record<string, boolean>;
+    };
+  };
   workspace: { id: string; name: string; company_name: string; primary_language: "en" | "ar"; secondary_language: "en" | "ar" | null; timezone: string; date_format: string; time_format: "12-hour" | "24-hour"; version: number };
   members: Member[];
   capabilities?: {
@@ -94,7 +101,13 @@ function Inner({ children }: { children: ReactNode }) {
   // toasts
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(1);
+  const lastErrorToast = useRef<{ text: string; at: number }>({ text: "", at: 0 });
   const toast = useCallback((text: string, kind: Toast["kind"] = "info") => {
+    if (kind === "error") {
+      const now = Date.now();
+      if (lastErrorToast.current.text === text && now - lastErrorToast.current.at < 2500) return;
+      lastErrorToast.current = { text, at: now };
+    }
     const id = nextId.current++;
     setToasts((x) => [...x.slice(-3), { id, kind, text }]);
     setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), kind === "error" ? 7000 : 3500);

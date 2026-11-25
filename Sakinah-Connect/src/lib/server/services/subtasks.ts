@@ -13,7 +13,7 @@ export async function createSubtask(actor: Actor, taskId: string, input: unknown
     let t = await lockTask(c, actor, taskId);
     assertWritable(t);
     const assignee = d.assignee_id === undefined ? t.assignee_id : d.assignee_id;
-    await assertAssignable(c, actor.workspaceId, assignee, { projectId: t.project_id });
+    await assertAssignable(c, actor.workspaceId, assignee, { projectId: t.project_id ?? undefined });
     const pos = await nextPosition(c, "subtasks", "task_id", taskId);
     const status = d.status ?? "incomplete";
     // Adding a Subtask to reviewed work is a material change to what was reviewed.
@@ -36,7 +36,7 @@ export async function updateSubtask(actor: Actor, subtaskId: string, input: unkn
     let t = await lockTask(c, actor, s0.task_id);
     assertWritable(t);
     checkVersion(s0.version, d.expected_version, "subtask");
-    if (d.assignee_id !== undefined) await assertAssignable(c, actor.workspaceId, d.assignee_id, { projectId: t.project_id });
+    if (d.assignee_id !== undefined) await assertAssignable(c, actor.workspaceId, d.assignee_id, { projectId: t.project_id ?? undefined });
     const { expected_version: _v, confirm_reopen, ...fields } = d;
     const df = diff(s0, fields);
     if (!df.changed) return s0;
