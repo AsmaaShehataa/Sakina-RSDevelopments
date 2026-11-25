@@ -427,6 +427,7 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
             listGroupBy="stage"
             groupModes={["stage", "assignee", "project"]}
             notionToolbar
+            showInvolvementFilter
             defaultPropsVisible={{ sprint: true }}
             propertyKeys={[
               "assignee",

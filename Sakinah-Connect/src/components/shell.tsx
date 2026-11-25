@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bell, Building2, CalendarDays, CheckSquare, ChevronRight, FolderKanban, FolderLock, Globe, LayoutDashboard, ListChecks, LogOut, NotebookPen, Presentation, Search, Settings as SettingsIcon, Sun, Timer, X } from "lucide-react";
+import { AlarmClock, Bell, Building2, CalendarDays, CheckSquare, ChevronRight, FolderKanban, FolderLock, Globe, LayoutDashboard, ListChecks, LogOut, NotebookPen, Presentation, Search, Settings as SettingsIcon, Sun, Timer, User, X } from "lucide-react";
 import { useT } from "@/lib/client/i18n";
 import { api, get, post, useApi, useDebounced, invalidateAll } from "@/lib/client/api";
 import { Avatar, Menu, Spinner, StageChip } from "./ui";
@@ -235,10 +235,17 @@ const MY_SPACE_NAV = [
   { href: "/my-space/planning", key: "nav.planning", icon: CalendarDays },
 ];
 
+const MY_TASKS_SUBNAV = [
+  { href: "/my-space/tasks", key: "nav.my_space_assigned", icon: CheckSquare, exact: true },
+  { href: "/my-space/today", key: "nav.my_space_today", icon: AlarmClock, exact: false },
+  { href: "/my-space/tasks?focus=personal", key: "nav.my_space_personal", icon: User, exact: false },
+];
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { t, lang } = useT();
   const { session, refresh, isAdmin } = useSession();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [drawer, setDrawer] = useState(false);
@@ -266,6 +273,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = navReady && session ? (isAdmin ? ADMIN_NAV : USER_NAV) : USER_NAV;
   const isActive = (href: string) => pathname === href || (href !== "/today" && href !== "/admin" && pathname.startsWith(href));
   const me = session?.me;
+  const myTasksArea = pathname === "/my-space/tasks" || pathname.startsWith("/my-space/today");
+  const focusPersonal = searchParams.get("focus") === "personal";
 
   const sidebar = (
     <aside className={`sidebar${drawer ? " open" : ""}`} aria-label="Main">
@@ -292,12 +301,45 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="nav-workspace nav-section-heading">
             <span className="nav-workspace-label">{t("nav.my_space")}</span>
           </div>
-          {MY_SPACE_NAV.map((n) => (
-            <Link key={n.href} href={n.href} className={`nav-item${isActive(n.href) ? " active" : ""}`} aria-current={isActive(n.href) ? "page" : undefined}>
-              <n.icon size={16} />
-              <span className="grow">{t(n.key)}</span>
-            </Link>
-          ))}
+          {MY_SPACE_NAV.map((n) => {
+            const isTasks = n.href === "/my-space/tasks";
+            const parentActive = isTasks ? myTasksArea : isActive(n.href);
+            return (
+              <div key={n.href} className={isTasks ? "nav-group" : undefined}>
+                <Link
+                  href={n.href}
+                  className={`nav-item${parentActive ? " active" : ""}`}
+                  aria-current={pathname === n.href && !focusPersonal ? "page" : undefined}
+                >
+                  <n.icon size={16} />
+                  <span className="grow">{t(n.key)}</span>
+                </Link>
+                {isTasks && myTasksArea ? (
+                  <div className="nav-sub" role="group" aria-label={t("nav.my_space_tasks")}>
+                    {MY_TASKS_SUBNAV.map((sub) => {
+                      const subActive =
+                        sub.href === "/my-space/today"
+                          ? pathname.startsWith("/my-space/today")
+                          : sub.href.includes("focus=personal")
+                            ? pathname === "/my-space/tasks" && focusPersonal
+                            : pathname === "/my-space/tasks" && !focusPersonal;
+                      return (
+                        <Link
+                          key={sub.href}
+                          href={sub.href}
+                          className={`nav-item nav-sub-item${subActive ? " active" : ""}`}
+                          aria-current={subActive ? "page" : undefined}
+                        >
+                          <sub.icon size={14} />
+                          <span className="grow">{t(sub.key)}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
         <Link
           href="/team-space"
@@ -391,4 +433,3 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 void get;
 void invalidateAll;
-void useSearchParams;

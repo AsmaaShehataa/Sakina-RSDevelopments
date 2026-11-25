@@ -14,6 +14,7 @@ import {
   Crosshair,
   Eye,
   EyeOff,
+  GripVertical,
   Hash,
   Hourglass,
   LayoutGrid,
@@ -24,6 +25,7 @@ import {
   MoreHorizontal,
   PlayCircle,
   Plus,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -31,6 +33,7 @@ import {
   Target,
   Timer,
   Type,
+  UserCheck,
   UserPlus,
   Users,
   X,
@@ -740,9 +743,25 @@ export type TablePropKey =
   | "sprint"
   | "subtasks"
   | "status";
-export type PropFilterField = "sprint" | "project" | "status" | "assignee";
-export type PropFilter = { id: string; field: PropFilterField; value: string };
+export type PropFilterField = "sprint" | "project" | "status" | "assignee" | "relationship";
+export type PropFilter = { id: string; field: PropFilterField; values: string[] };
+export type RelationshipFilterValue = "assigned" | "assigned_by" | "collaborating";
 type AssigneeOpt = { id: string; display_name: string; role?: string | null };
+
+const RELATIONSHIP_VALUES: RelationshipFilterValue[] = ["assigned", "assigned_by", "collaborating"];
+const STATUS_BUCKET_VALUES: BoardBucket[] = ["todo", "in_progress", "complete"];
+
+function filterFieldIcon(field: PropFilterField): LucideIcon {
+  if (field === "sprint") return Timer;
+  if (field === "project") return Target;
+  if (field === "assignee") return Users;
+  if (field === "relationship") return UserCheck;
+  return CircleDashed;
+}
+
+function newFilterId(field: PropFilterField) {
+  return `${field}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
 
 const TABLE_PROPS: { key: TablePropKey; labelKey: string; icon: LucideIcon }[] = [
   { key: "assignee", labelKey: "task.assignee", icon: Users },
@@ -930,15 +949,35 @@ function TableCollaboratorsCell({
   onSave: (ids: string[]) => void;
 }) {
   const { t } = useT();
-  const selected = (task.collaborators ?? []).map((c) => c.id);
+  const collaborators = task.collaborators ?? [];
+  const selected = collaborators.map((c) => c.id);
   const options = roster.filter((m) => m.id !== task.assignee_id);
+  const shown = collaborators.slice(0, 3);
+  const extra = Math.max(0, collaborators.length - shown.length);
+  const names = collaborators.map((c) => c.display_name).join(", ");
   return (
-    <label className="sprint-collab-pick">
-      {(task.collaborators ?? []).slice(0, 2).map((c) => (
-        <Avatar key={c.id} name={c.display_name} size={18} />
-      ))}
+    <label
+      className={`sprint-collab-pick is-stack${selected.length ? " has-people" : ""}`}
+      title={names || t("task.add_collaborator")}
+    >
+      <span className="sprint-collab-face" aria-hidden>
+        {shown.length ? (
+          <span className="sprint-collab-stack">
+            {shown.map((c) => (
+              <Avatar key={c.id} name={c.display_name} size={22} />
+            ))}
+            {extra > 0 ? <span className="sprint-collab-more">+{extra}</span> : null}
+          </span>
+        ) : (
+          <span className="sprint-collab-empty">
+            <UserPlus size={13} />
+            <span>{t("task.collaborators_add_short")}</span>
+          </span>
+        )}
+        {selected.length ? <span className="sprint-collab-edit">{t("task.collaborators_edit_short")}</span> : null}
+      </span>
       <select
-        className="task-db-select"
+        className="sprint-collab-input"
         value=""
         aria-label={t("task.collaborators")}
         onChange={(e) => {
@@ -961,6 +1000,7 @@ function TableCollaboratorsCell({
 }
 
 type ViewSettingsPanel = "main" | "layout" | "properties" | "filters" | "group";
+type FiltersSubPanel = "list" | "add" | "edit";
 
 function ViewSettings({
   layout,
@@ -980,6 +1020,8 @@ function ViewSettings({
   groupKeys,
   hiddenGroups,
   onHiddenGroups,
+  openToFilters = false,
+  onOpenToFiltersConsumed,
 }: {
   layout: NotionLayout;
   onLayout: (v: NotionLayout) => void;
@@ -989,7 +1031,7 @@ function ViewSettings({
   filters: PropFilter[];
   onFilters: (next: PropFilter[]) => void;
   filterFields: PropFilterField[];
-  filterOptions: { field: PropFilterField; values: string[] }[];
+  filterOptions: { field: PropFilterField; values: { id: string; label: string }[] }[];
   groupBy: ListGroupBy;
   onGroupBy: (g: ListGroupBy) => void;
   groupModes: GroupMode[];
@@ -998,10 +1040,15 @@ function ViewSettings({
   groupKeys: { key: string; label: string }[];
   hiddenGroups: Set<string>;
   onHiddenGroups: (next: Set<string>) => void;
+  openToFilters?: boolean;
+  onOpenToFiltersConsumed?: () => void;
 }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<ViewSettingsPanel>("main");
+  const [filtersSub, setFiltersSub] = useState<FiltersSubPanel>("list");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [filterSearch, setFilterSearch] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1014,8 +1061,21 @@ function ViewSettings({
   }, [open]);
 
   useEffect(() => {
-    if (!open) setPanel("main");
+    if (!open) {
+      setPanel("main");
+      setFiltersSub("list");
+      setEditingId(null);
+      setFilterSearch("");
+    }
   }, [open]);
+
+  useEffect(() => {
+    if (!openToFilters) return;
+    setOpen(true);
+    setPanel("filters");
+    setFiltersSub("list");
+    onOpenToFiltersConsumed?.();
+  }, [openToFilters, onOpenToFiltersConsumed]);
 
   const layoutIcons: Record<NotionLayout, typeof Table2> = {
     table: Table2,
@@ -1029,10 +1089,47 @@ function ViewSettings({
   const groupLabel =
     groupBy === "none" ? t("view.group_none") : t(`view.group_${groupBy === "stage" ? "stage" : groupBy}`);
 
-  const addFilter = (field: PropFilterField) => {
-    const opts = filterOptions.find((o) => o.field === field)?.values ?? [];
-    onFilters([...filters, { id: `${field}-${Date.now()}`, field, value: opts[0] ?? "" }]);
+  const labelForValue = (field: PropFilterField, id: string) => {
+    const opt = filterOptions.find((o) => o.field === field)?.values.find((v) => v.id === id);
+    return opt?.label ?? id;
   };
+
+  const summarizeFilter = (f: PropFilter) => {
+    if (!f.values.length) return t(`view.filter_field_${f.field}`);
+    const labels = f.values.map((v) => labelForValue(f.field, v));
+    const joined = labels.length <= 2 ? labels.join(", ") : `${labels[0]} +${labels.length - 1}`;
+    return `${t(`view.filter_field_${f.field}`)}: ${t("view.filter_is")} ${joined}`;
+  };
+
+  const addFilter = (field: PropFilterField) => {
+    const existing = filters.find((f) => f.field === field);
+    if (existing) {
+      setEditingId(existing.id);
+      setFiltersSub("edit");
+      return;
+    }
+    const id = newFilterId(field);
+    onFilters([...filters, { id, field, values: [] }]);
+    setEditingId(id);
+    setFiltersSub("edit");
+  };
+
+  const editing = editingId ? filters.find((f) => f.id === editingId) : null;
+  const editingOpts = editing ? filterOptions.find((o) => o.field === editing.field)?.values ?? [] : [];
+
+  const toggleEditValue = (valueId: string) => {
+    if (!editing) return;
+    const has = editing.values.includes(valueId);
+    const nextValues = has ? editing.values.filter((v) => v !== valueId) : [...editing.values, valueId];
+    onFilters(filters.map((f) => (f.id === editing.id ? { ...f, values: nextValues } : f)));
+  };
+
+  const availableAddFields = filterFields.filter((field) => {
+    const q = filterSearch.trim().toLowerCase();
+    const label = t(`view.filter_field_${field}`).toLowerCase();
+    if (q && !label.includes(q) && !field.includes(q)) return false;
+    return true;
+  });
 
   const panelTitle =
     panel === "main"
@@ -1042,8 +1139,22 @@ function ViewSettings({
         : panel === "properties"
           ? t("view.property_visibility")
           : panel === "filters"
-            ? t("view.filters")
+            ? filtersSub === "add"
+              ? t("view.add_filter")
+              : filtersSub === "edit" && editing
+                ? t(`view.filter_field_${editing.field}`)
+                : t("view.filters")
             : t("view.group");
+
+  const filtersBack = () => {
+    if (filtersSub === "edit" || filtersSub === "add") {
+      setFiltersSub("list");
+      setEditingId(null);
+      setFilterSearch("");
+      return;
+    }
+    setPanel("main");
+  };
 
   return (
     <div className="notion-action" ref={ref}>
@@ -1061,7 +1172,12 @@ function ViewSettings({
         <div className="notion-settings-pop" role="dialog" aria-label={t("view.settings")}>
           <div className="notion-settings-head">
             {panel !== "main" ? (
-              <button type="button" className="notion-settings-back" onClick={() => setPanel("main")} aria-label={t("common.back")}>
+              <button
+                type="button"
+                className="notion-settings-back"
+                onClick={() => (panel === "filters" ? filtersBack() : setPanel("main"))}
+                aria-label={t("common.back")}
+              >
                 <ArrowLeft size={14} />
               </button>
             ) : (
@@ -1087,15 +1203,20 @@ function ViewSettings({
                 <span className="muted tiny">{visibleCount}</span>
                 <ChevronRight size={14} className="muted" aria-hidden />
               </button>
-              <button type="button" className="notion-settings-row" onClick={() => setPanel("filters")}>
+              <button
+                type="button"
+                className="notion-settings-row"
+                onClick={() => {
+                  setPanel("filters");
+                  setFiltersSub("list");
+                }}
+              >
                 <ListFilter size={15} aria-hidden />
                 <span className="grow">{t("view.filter")}</span>
                 <span className="muted tiny">
-                  {filters.length === 1
-                    ? t(`view.filter_field_${filters[0].field}`)
-                    : filters.length
-                      ? String(filters.length)
-                      : ""}
+                  {filters.filter((f) => f.values.length).length
+                    ? String(filters.filter((f) => f.values.length).length)
+                    : ""}
                 </span>
                 <ChevronRight size={14} className="muted" aria-hidden />
               </button>
@@ -1149,35 +1270,29 @@ function ViewSettings({
             </div>
           )}
 
-          {panel === "filters" && (
-            <div className="notion-settings-pad stack" style={{ gap: 10 }}>
+          {panel === "filters" && filtersSub === "list" && (
+            <div className="notion-settings-pad stack" style={{ gap: 8 }}>
               {filters.map((f) => {
-                const opts = filterOptions.find((o) => o.field === f.field)?.values ?? [];
-                const FieldIcon = f.field === "sprint" ? Timer : f.field === "project" ? Target : f.field === "assignee" ? Users : CircleDashed;
+                const FieldIcon = filterFieldIcon(f.field);
+                const active = f.values.length > 0;
                 return (
                   <div key={f.id} className="notion-filter-row">
-                    <span className="notion-filter-pill">
-                      <FieldIcon size={13} aria-hidden />
-                      <span className="notion-filter-pill-text">
-                        {t(`view.filter_field_${f.field}`)}
-                        <span className="muted">: {t("view.filter_contains")}</span>
-                      </span>
-                      <select
-                        value={f.value}
-                        aria-label={t(`view.filter_field_${f.field}`)}
-                        onChange={(e) =>
-                          onFilters(filters.map((x) => (x.id === f.id ? { ...x, value: e.target.value } : x)))
-                        }
-                      >
-                        <option value="">{t("view.filter_any")}</option>
-                        {opts.map((v) => (
-                          <option key={v} value={v}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown size={12} className="muted" aria-hidden />
+                    <span className="notion-filter-grip" aria-hidden>
+                      <GripVertical size={14} />
                     </span>
+                    <button
+                      type="button"
+                      className={`notion-filter-pill${active ? " is-active" : ""}`}
+                      onClick={() => {
+                        setEditingId(f.id);
+                        setFiltersSub("edit");
+                      }}
+                    >
+                      <FieldIcon size={13} aria-hidden />
+                      <span className="notion-filter-pill-text ellipsis">{summarizeFilter(f)}</span>
+                      <ChevronDown size={12} className="muted" aria-hidden />
+                      {!active ? <span className="notion-filter-pending" aria-hidden /> : null}
+                    </button>
                     <button
                       type="button"
                       className="notion-settings-icon-btn"
@@ -1189,14 +1304,98 @@ function ViewSettings({
                   </div>
                 );
               })}
-              <div className="notion-filter-add">
-                {filterFields.map((field) => (
-                  <button key={field} type="button" className="notion-filter-add-btn" onClick={() => addFilter(field)}>
-                    <Plus size={14} aria-hidden />
-                    {t(`view.filter_field_${field}`)}
+              <button
+                type="button"
+                className="notion-filter-add-btn"
+                onClick={() => {
+                  setFilterSearch("");
+                  setFiltersSub("add");
+                }}
+              >
+                <Plus size={14} aria-hidden />
+                {t("view.add_filter")}
+              </button>
+              {filters.length ? (
+                <>
+                  <div className="notion-filter-divider" />
+                  <button type="button" className="notion-filter-add-btn" onClick={() => onFilters([])}>
+                    <RotateCcw size={14} aria-hidden />
+                    {t("view.reset_filters")}
                   </button>
-                ))}
+                </>
+              ) : null}
+            </div>
+          )}
+
+          {panel === "filters" && filtersSub === "add" && (
+            <div className="notion-settings-pad stack" style={{ gap: 8 }}>
+              <label className="ptc-type-search notion-filter-search">
+                <Search size={14} aria-hidden />
+                <input
+                  value={filterSearch}
+                  onChange={(e) => setFilterSearch(e.target.value)}
+                  placeholder={t("view.filter_by_ph")}
+                  autoFocus
+                />
+              </label>
+              <ul className="ptc-type-list">
+                {availableAddFields.map((field) => {
+                  const Icon = filterFieldIcon(field);
+                  const already = filters.some((f) => f.field === field);
+                  return (
+                    <li key={field}>
+                      <button type="button" className="notion-settings-row" onClick={() => addFilter(field)}>
+                        <Icon size={15} aria-hidden />
+                        <span className="grow">{t(`view.filter_field_${field}`)}</span>
+                        {already ? <span className="muted tiny">{t("view.filter_edit")}</span> : null}
+                      </button>
+                    </li>
+                  );
+                })}
+                {!availableAddFields.length ? (
+                  <li className="ptc-type-empty muted tiny">{t("view.filter_no_match")}</li>
+                ) : null}
+              </ul>
+            </div>
+          )}
+
+          {panel === "filters" && filtersSub === "edit" && editing && (
+            <div className="notion-settings-pad stack" style={{ gap: 8 }}>
+              <div className="notion-filter-op muted tiny">
+                {t(`view.filter_field_${editing.field}`)} <strong>{t("view.filter_is")}</strong>
               </div>
+              <ul className="ptc-type-list notion-filter-values">
+                {editingOpts.map((opt) => {
+                  const checked = editing.values.includes(opt.id);
+                  return (
+                    <li key={opt.id}>
+                      <button
+                        type="button"
+                        className={`notion-filter-value${checked ? " is-checked" : ""}`}
+                        onClick={() => toggleEditValue(opt.id)}
+                      >
+                        <span className={`notion-filter-check${checked ? " on" : ""}`} aria-hidden>
+                          {checked ? <CheckCircle2 size={15} /> : <span className="notion-filter-check-box" />}
+                        </span>
+                        {editing.field === "status" ? (
+                          <span className={`notion-filter-status-pill bucket-${opt.id}`}>{opt.label}</span>
+                        ) : (
+                          <span className="grow">{opt.label}</span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {editing.values.length ? (
+                <button
+                  type="button"
+                  className="notion-filter-add-btn"
+                  onClick={() => onFilters(filters.map((f) => (f.id === editing.id ? { ...f, values: [] } : f)))}
+                >
+                  {t("view.clear_selection")}
+                </button>
+              ) : null}
             </div>
           )}
 
@@ -1814,7 +2013,18 @@ export function ListView({
   }
 
   return (
-    <div className="task-db-groups">
+    <div
+      className="task-db-groups"
+      onScrollCapture={(e) => {
+        const sc = e.target as HTMLElement;
+        if (!sc.classList?.contains("task-db-scroll")) return;
+        const root = e.currentTarget;
+        const x = sc.scrollLeft;
+        root.querySelectorAll<HTMLElement>(".task-db-scroll").forEach((el) => {
+          if (el !== sc && el.scrollLeft !== x) el.scrollLeft = x;
+        });
+      }}
+    >
       {groups.map((g) => {
         const expanded = open[g.key] !== false;
         return (
@@ -1915,7 +2125,7 @@ export function CalendarView({ items }: { items: Task[] }) {
   );
 }
 
-const ALL_FILTER_FIELDS: PropFilterField[] = ["sprint", "project", "status", "assignee"];
+const ALL_FILTER_FIELDS: PropFilterField[] = ["status", "assignee", "relationship", "sprint", "project"];
 const ALL_TABLE_PROP_KEYS: TablePropKey[] = [
   "assignee",
   "collaborators",
@@ -1929,6 +2139,8 @@ const ALL_TABLE_PROP_KEYS: TablePropKey[] = [
   "status",
 ];
 
+export type InvolvementFilter = "all" | "assigned" | "assigned_by" | "collaborating";
+
 export function TaskViews({
   query,
   apiPath = "/tasks",
@@ -1937,6 +2149,7 @@ export function TaskViews({
   listGroupBy = "stage",
   groupModes,
   notionToolbar = false,
+  showInvolvementFilter = false,
   defaultPropsVisible,
   filterFields = ALL_FILTER_FIELDS,
   propertyKeys = ALL_TABLE_PROP_KEYS,
@@ -1959,6 +2172,12 @@ export function TaskViews({
   groupModes?: GroupMode[];
   /** Notion-style right actions: Filter / Sort / Search / Layout (Table·Board·List·Gallery). */
   notionToolbar?: boolean;
+  /**
+   * When true with `notionToolbar`, relationship is a composable filter (Assigned to me /
+   * Assigned by me / Collaborating) ANDed with Status/Assignee. Without notionToolbar,
+   * shows the legacy involvement scope pills.
+   */
+  showInvolvementFilter?: boolean;
   /** Override default column visibility (e.g. hide Project inside a project). */
   defaultPropsVisible?: Partial<Record<TablePropKey, boolean>>;
   /** Properties offered in the Filters panel. */
@@ -1975,7 +2194,7 @@ export function TaskViews({
   onRefresh?: () => void;
 }) {
   const { t } = useT();
-  const { session, refresh: refreshSession } = useSession();
+  const { session, isAdmin, refresh: refreshSession } = useSession();
   const { toast, error } = useToast();
   const router = useRouter();
   const pref = (session?.me.preferences?.preferred_view as TaskView | undefined) || "kanban";
@@ -1993,6 +2212,7 @@ export function TaskViews({
   const [sortField, setSortField] = useState<SortField>("status");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [stageFilter, setStageFilter] = useState<BoardBucket | "all">("all");
+  const [involvement, setInvolvement] = useState<InvolvementFilter>("all");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [propsVisible, setPropsVisible] = useState<Record<TablePropKey, boolean>>(() => ({
@@ -2005,16 +2225,36 @@ export function TaskViews({
   const [propFilters, setPropFilters] = useState<PropFilter[]>([]);
   const [hideEmptyGroups, setHideEmptyGroups] = useState(true);
   const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(() => new Set());
-  const path = `${apiPath}?${query}`;
+  const [openFiltersRequest, setOpenFiltersRequest] = useState(false);
+  const composableInvolvement = showInvolvementFilter && notionToolbar;
+  const path = useMemo(() => {
+    const params = new URLSearchParams(query);
+    if (composableInvolvement) {
+      // Broad fetch so Status / Assignee / Relationship can AND client-side.
+      if (isAdmin) params.delete("scope");
+      else params.set("scope", "mine");
+    } else if (showInvolvementFilter) {
+      if (involvement === "all") {
+        if (isAdmin) params.delete("scope");
+        else params.set("scope", "mine");
+      } else if (involvement === "assigned") params.set("scope", "assigned");
+      else if (involvement === "assigned_by") params.set("scope", "assigned_by");
+      else if (involvement === "collaborating") params.set("scope", "collaborating");
+    }
+    const qs = params.toString();
+    return qs ? `${apiPath}?${qs}` : apiPath;
+  }, [apiPath, query, showInvolvementFilter, composableInvolvement, involvement, isAdmin]);
   const { data, error: err, loading, refresh } = useApi<ListResp>(path);
   const allowedKey = allowed.join(",");
   const modes = groupModes ?? (["stage", "assignee", "project", "sprint"] as GroupMode[]);
   const filterFieldsKey = (filterFields.length ? filterFields : ALL_FILTER_FIELDS).join(",");
   const propertyKeysKey = (propertyKeys.length ? propertyKeys : ALL_TABLE_PROP_KEYS).join(",");
-  const activeFilterFields = useMemo(
-    () => (filterFieldsKey ? (filterFieldsKey.split(",") as PropFilterField[]) : ALL_FILTER_FIELDS),
-    [filterFieldsKey],
-  );
+  const activeFilterFields = useMemo((): PropFilterField[] => {
+    const base = filterFieldsKey ? (filterFieldsKey.split(",") as PropFilterField[]) : [...ALL_FILTER_FIELDS];
+    if (composableInvolvement && !base.includes("relationship")) return [...base, "relationship"];
+    if (!composableInvolvement) return base.filter((f) => f !== "relationship");
+    return base;
+  }, [filterFieldsKey, composableInvolvement]);
   const activePropertyKeys = useMemo(
     () => (propertyKeysKey ? (propertyKeysKey.split(",") as TablePropKey[]) : ALL_TABLE_PROP_KEYS),
     [propertyKeysKey],
@@ -2068,45 +2308,103 @@ export function TaskViews({
   const showGroupModes = !!groupModes?.length;
   const useNotionChrome = notionToolbar || showGroupModes;
 
+  const meId = session?.me?.id;
+
   const filterOptions = useMemo(() => {
     const items = data?.items ?? [];
-    const uniq = (vals: (string | null | undefined)[]) =>
-      [...new Set(vals.map((v) => v?.trim()).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b));
+    const uniqNamed = (rows: { id: string; label: string }[]) => {
+      const seen = new Set<string>();
+      const out: { id: string; label: string }[] = [];
+      for (const r of rows) {
+        if (!r.id || seen.has(r.id)) continue;
+        seen.add(r.id);
+        out.push(r);
+      }
+      return out.sort((a, b) => a.label.localeCompare(b.label));
+    };
+    const assigneeFromItems = uniqNamed(
+      items
+        .filter((i) => i.assignee_id && i.assignee_name)
+        .map((i) => ({ id: i.assignee_id as string, label: i.assignee_name as string })),
+    );
+    const assigneeFromProp = (assignees ?? []).map((a) => ({ id: a.id, label: a.display_name }));
+    const assigneeValues = assigneeFromProp.length
+      ? uniqNamed([...assigneeFromProp, ...assigneeFromItems])
+      : assigneeFromItems;
     const all = [
-      { field: "sprint" as const, values: uniq(items.map((i) => i.sprint_name)) },
-      { field: "project" as const, values: uniq(items.map((i) => i.project_name)) },
-      { field: "assignee" as const, values: uniq(items.map((i) => i.assignee_name)) },
+      {
+        field: "sprint" as const,
+        values: uniqNamed(
+          items.filter((i) => i.sprint_name).map((i) => ({ id: i.sprint_name as string, label: i.sprint_name as string })),
+        ),
+      },
+      {
+        field: "project" as const,
+        values: uniqNamed(
+          items.filter((i) => i.project_name).map((i) => ({ id: i.project_name as string, label: i.project_name as string })),
+        ),
+      },
+      { field: "assignee" as const, values: assigneeValues },
       {
         field: "status" as const,
-        values: ["todo", "in_progress", "complete"].map((k) =>
-          t(k === "todo" ? "sprint_board.stage.todo" : k === "in_progress" ? "sprint_board.stage.in_progress" : "sprint_board.stage.completed"),
-        ),
+        values: STATUS_BUCKET_VALUES.map((k) => ({
+          id: k,
+          label: t(
+            k === "todo"
+              ? "sprint_board.stage.todo"
+              : k === "in_progress"
+                ? "sprint_board.stage.in_progress"
+                : "sprint_board.stage.completed",
+          ),
+        })),
+      },
+      {
+        field: "relationship" as const,
+        values: RELATIONSHIP_VALUES.map((k) => ({
+          id: k,
+          label: t(
+            k === "assigned"
+              ? "view.involvement_assigned"
+              : k === "assigned_by"
+                ? "view.involvement_assigned_by"
+                : "view.involvement_collaborating",
+          ),
+        })),
       },
     ];
     return all.filter((o) => activeFilterFields.includes(o.field));
-  }, [data?.items, t, activeFilterFields]);
+  }, [data?.items, t, activeFilterFields, assignees]);
+
+  const activePropFilters = useMemo(() => propFilters.filter((f) => f.values.length > 0), [propFilters]);
 
   const visibleItems = useMemo(() => {
     let items = data?.items ?? [];
     if (stageFilter !== "all") items = items.filter((i) => boardBucketFor(i.stage) === stageFilter);
-    for (const f of propFilters) {
-      if (!f.value) continue;
+
+    // Different conditions AND; multiple values within one condition OR.
+    for (const f of activePropFilters) {
       items = items.filter((i) => {
-        if (f.field === "sprint") return (i.sprint_name ?? "").toLowerCase().includes(f.value.toLowerCase());
-        if (f.field === "project") return (i.project_name ?? "").toLowerCase().includes(f.value.toLowerCase());
-        if (f.field === "assignee") return (i.assignee_name ?? "").toLowerCase().includes(f.value.toLowerCase());
+        if (f.field === "sprint") return f.values.some((v) => (i.sprint_name ?? "") === v);
+        if (f.field === "project") return f.values.some((v) => (i.project_name ?? "") === v);
+        if (f.field === "assignee") {
+          return f.values.some((v) => i.assignee_id === v || (i.assignee_name ?? "") === v);
+        }
         if (f.field === "status") {
-          const label =
-            boardBucketFor(i.stage) === "todo"
-              ? t("sprint_board.stage.todo")
-              : boardBucketFor(i.stage) === "in_progress"
-                ? t("sprint_board.stage.in_progress")
-                : t("sprint_board.stage.completed");
-          return label === f.value;
+          return f.values.some((v) => boardBucketFor(i.stage) === v);
+        }
+        if (f.field === "relationship") {
+          if (!meId) return false;
+          return f.values.some((v) => {
+            if (v === "assigned") return i.assignee_id === meId;
+            if (v === "assigned_by") return i.assigned_by === meId;
+            if (v === "collaborating") return (i.collaborators ?? []).some((c) => c.id === meId);
+            return false;
+          });
         }
         return true;
       });
     }
+
     const q = searchQ.trim().toLowerCase();
     if (q) {
       items = items.filter(
@@ -2115,7 +2413,7 @@ export function TaskViews({
     }
     if (useNotionChrome) items = sortTasks(items, sortField, sortDir);
     return items;
-  }, [data?.items, stageFilter, propFilters, searchQ, sortField, sortDir, useNotionChrome, t]);
+  }, [data?.items, stageFilter, activePropFilters, searchQ, sortField, sortDir, useNotionChrome, meId]);
 
   const settingsGroupKeys = useMemo(() => {
     const labelStatus = (b: BoardBucket) =>
@@ -2152,25 +2450,33 @@ export function TaskViews({
     else setView("list");
   };
 
-  const boardFilters: { key: BoardBucket; labelKey: string }[] = [
-    { key: "todo", labelKey: "sprint_board.stage.todo" },
-    { key: "in_progress", labelKey: "sprint_board.stage.in_progress" },
-    { key: "complete", labelKey: "sprint_board.stage.completed" },
-  ];
-  const filterItems: { key: string; label: string; checked: boolean; onSelect: () => void }[] = [
-    { key: "all", label: t("view.filter_all_statuses"), checked: stageFilter === "all", onSelect: () => setStageFilter("all") },
-    ...boardFilters.map((b) => ({
-      key: b.key,
-      label: t(b.labelKey),
-      checked: stageFilter === b.key,
-      onSelect: () => setStageFilter(b.key),
-    })),
+  const involvementOptions: { id: InvolvementFilter; labelKey: string }[] = [
+    { id: "all", labelKey: "view.involvement_all" },
+    { id: "assigned", labelKey: "view.involvement_assigned" },
+    { id: "assigned_by", labelKey: "view.involvement_assigned_by" },
+    { id: "collaborating", labelKey: "view.involvement_collaborating" },
   ];
 
   return (
     <div className="task-views">
-      {(showSelector || showGroupModes || notionToolbar) && (
+      {(showSelector || showGroupModes || notionToolbar || showInvolvementFilter) && (
         <div className={`view-toolbar${useNotionChrome ? " notion-toolbar" : ""}`}>
+          {showInvolvementFilter && !composableInvolvement && (
+            <div className="notion-group-sel involvement-sel" role="tablist" aria-label={t("view.involvement")}>
+              {involvementOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  className={`notion-group-btn${involvement === opt.id ? " active" : ""}`}
+                  aria-selected={involvement === opt.id}
+                  onClick={() => setInvolvement(opt.id)}
+                >
+                  <span>{t(opt.labelKey)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {showGroupModes && (
             <div className="notion-group-sel" role="tablist" aria-label={t("view.group_by")}>
               {groupModes!.map((mode) => (
@@ -2225,24 +2531,15 @@ export function TaskViews({
                   autoFocus
                 />
               )}
-              <Menu
-                label={t("view.filter")}
-                align="end"
-                trigger={
-                  <span
-                    className={`notion-action-btn${stageFilter !== "all" || propFilters.length ? " active" : ""}`}
-                    title={t("view.filter")}
-                  >
-                    <ListFilter size={15} />
-                  </span>
-                }
-                items={filterItems.map((i) => ({
-                  key: i.key,
-                  label: i.label,
-                  checked: i.checked,
-                  onSelect: i.onSelect,
-                }))}
-              />
+              <button
+                type="button"
+                className={`notion-action-btn${stageFilter !== "all" || activePropFilters.length ? " active" : ""}`}
+                aria-label={t("view.filter")}
+                title={t("view.filter")}
+                onClick={() => setOpenFiltersRequest(true)}
+              >
+                <ListFilter size={15} />
+              </button>
               <NotionSortPicker
                 field={sortField}
                 dir={sortDir}
@@ -2281,11 +2578,72 @@ export function TaskViews({
                 groupKeys={settingsGroupKeys}
                 hiddenGroups={hiddenGroups}
                 onHiddenGroups={setHiddenGroups}
+                openToFilters={openFiltersRequest}
+                onOpenToFiltersConsumed={() => setOpenFiltersRequest(false)}
               />
             </div>
           )}
         </div>
       )}
+      {notionToolbar && (activePropFilters.length > 0 || stageFilter !== "all") ? (
+        <div className="notion-filter-bar" aria-label={t("view.filters")}>
+          {stageFilter !== "all" ? (
+            <button type="button" className="notion-filter-chip" onClick={() => setStageFilter("all")}>
+              <CircleDashed size={13} aria-hidden />
+              <span>
+                {t("view.filter_field_status")}:{" "}
+                {t(
+                  stageFilter === "todo"
+                    ? "sprint_board.stage.todo"
+                    : stageFilter === "in_progress"
+                      ? "sprint_board.stage.in_progress"
+                      : "sprint_board.stage.completed",
+                )}
+              </span>
+              <X size={12} aria-hidden />
+            </button>
+          ) : null}
+          {activePropFilters.map((f) => {
+            const Icon = filterFieldIcon(f.field);
+            const labels = f.values.map((v) => {
+              const opt = filterOptions.find((o) => o.field === f.field)?.values.find((x) => x.id === v);
+              return opt?.label ?? v;
+            });
+            const text =
+              labels.length <= 2 ? labels.join(", ") : `${labels[0]} +${labels.length - 1}`;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                className="notion-filter-chip is-active"
+                onClick={() => setOpenFiltersRequest(true)}
+                title={`${t(`view.filter_field_${f.field}`)}: ${labels.join(", ")}`}
+              >
+                <Icon size={13} aria-hidden />
+                <span>
+                  {t(`view.filter_field_${f.field}`)}: {text}
+                </span>
+                <span
+                  className="notion-filter-chip-x"
+                  role="button"
+                  tabIndex={-1}
+                  aria-label={t("common.delete")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPropFilters((prev) => prev.filter((x) => x.id !== f.id));
+                  }}
+                >
+                  <X size={12} />
+                </span>
+              </button>
+            );
+          })}
+          <button type="button" className="notion-filter-clear" onClick={() => { setPropFilters([]); setStageFilter("all"); }}>
+            <RotateCcw size={13} aria-hidden />
+            {t("view.reset_filters")}
+          </button>
+        </div>
+      ) : null}
       {loading && !data && (
         <div className="center-fill">
           <Spinner size={20} />
@@ -2306,9 +2664,9 @@ export function TaskViews({
         <SimpleListView
           items={visibleItems}
           onStage={onStage}
-          emptyAction={emptyAction}
-          emptyTitle={emptyTitle}
-          emptyHint={emptyHint}
+          emptyAction={activePropFilters.length ? undefined : emptyAction}
+          emptyTitle={activePropFilters.length ? t("view.filters_empty") : emptyTitle}
+          emptyHint={activePropFilters.length ? t("view.filters_empty") : emptyHint}
         />
       )}
       {data && notionToolbar && layout === "table" && (
@@ -2317,9 +2675,9 @@ export function TaskViews({
           onStage={onStage}
           groupBy={groupBy}
           simpleStatusGroups
-          emptyAction={emptyAction}
-          emptyTitle={emptyTitle}
-          emptyHint={emptyHint}
+          emptyAction={activePropFilters.length ? undefined : emptyAction}
+          emptyTitle={activePropFilters.length ? t("view.filters_empty") : emptyTitle}
+          emptyHint={activePropFilters.length ? undefined : emptyHint}
           assignees={assignees}
           propsVisible={effectivePropsVisible}
           hideEmptyGroups={hideEmptyGroups}

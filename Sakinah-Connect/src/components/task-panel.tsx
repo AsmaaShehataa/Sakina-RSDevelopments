@@ -1,10 +1,10 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Calendar, Paperclip, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { Calendar, Check, CornerUpLeft, Paperclip, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import { ApiError, del, get, invalidateAll, newKey, patch, post, upload, useApi } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
-import { fmtBytes, fmtDate, fmtTime, isOverdueDate } from "@/lib/shared/format";
+import { fmtBytes, fmtDate, fmtTime, fmtTimeOnly, isOverdueDate, taskNumber } from "@/lib/shared/format";
 import {
   BOARD_STAGES,
   EVENT_TYPES,
@@ -244,20 +244,39 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
       return;
     }
     let cancelled = false;
-    get<{ project: { department_id?: string | null } }>(`/projects/${projectId}`)
+    get<{
+      project: {
+        department_id?: string | null;
+        collaborating_departments?: { id: string; name: string }[] | null;
+      };
+    }>(`/projects/${projectId}`)
       .then((r) => {
-        const deptId = r.project?.department_id;
-        if (!deptId) return [] as { id: string; display_name: string }[];
+        // Owning + collaborating departments — same pool assertAssignable accepts.
+        const deptIds = [
+          r.project?.department_id,
+          ...(r.project?.collaborating_departments ?? []).map((d) => d.id),
+        ].filter(Boolean) as string[];
+        if (!deptIds.length) return [] as { id: string; display_name: string }[];
         return get<{ items: { id: string; display_name: string; state?: string }[] }>(
-          `/departments/members?ids=${encodeURIComponent(deptId)}`,
+          `/departments/members?ids=${encodeURIComponent(deptIds.join(","))}`,
         ).then((m) =>
           m.items.filter((x) => x.state !== "inactive").map((x) => ({ id: x.id, display_name: x.display_name })),
         );
       })
       .then((deptMembers) => {
         if (cancelled) return;
+        // Prefer project-department roster only so the picker cannot offer invalid people.
+        const list = (deptMembers ?? []).length ? deptMembers! : fromSession;
         const map = new Map<string, { id: string; display_name: string }>();
-        for (const m of [...fromSession, ...(deptMembers ?? [])]) map.set(m.id, m);
+        for (const m of list) map.set(m.id, m);
+        // Keep current assignee / collaborators visible even if membership drifted.
+        const task = data?.task;
+        if (task?.assignee_id && task.assignee_name) {
+          map.set(task.assignee_id, { id: task.assignee_id, display_name: task.assignee_name });
+        }
+        for (const c of (task?.collaborators ?? []) as { id: string; display_name: string }[]) {
+          map.set(c.id, { id: c.id, display_name: c.display_name });
+        }
         setPartyOpts([...map.values()].sort((a, b) => a.display_name.localeCompare(b.display_name)));
       })
       .catch(() => {
@@ -268,7 +287,7 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
     return () => {
       cancelled = true;
     };
-  }, [session?.members, data?.task?.project_id]);
+  }, [session?.members, data?.task?.project_id, data?.task?.assignee_id, data?.task?.assignee_name, data?.task?.collaborators]);
 
   const startHeaderEdit = (opts?: { toggleCollaboratorId?: string }) => {
     if (!canEditHeader || !data?.task) return;
@@ -790,6 +809,7 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
           {task && tab === "overview" && (
             <OverviewTab
               task={task}
+              roster={roster}
               onRefresh={() => {
                 refresh();
                 invalidateAll();
@@ -836,10 +856,12 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
 
 function OverviewTab({
   task,
+  roster,
   withReopen,
   onRefresh,
 }: {
   task: any;
+  roster: { id: string; display_name: string }[];
   withReopen: <T>(msg: string, run: (c: boolean) => Promise<T>) => Promise<T | null>;
   onRefresh: () => void;
 }) {
@@ -876,6 +898,22 @@ function OverviewTab({
   };
 
   const childTasks: any[] = task.child_tasks ?? [];
+
+  /**
+   * Subtask assignees = project/sprint team (same roster used to invite collaborators).
+   * Picking someone who is not already on the parent invites them as a collaborator.
+   */
+  const teamAssignees = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of roster) map.set(m.id, m.display_name);
+    if (task.assignee_id && task.assignee_name) map.set(task.assignee_id, task.assignee_name);
+    for (const c of (task.collaborators ?? []) as { id: string; display_name: string }[]) {
+      if (c?.id && c.display_name) map.set(c.id, c.display_name);
+    }
+    return [...map.entries()]
+      .map(([id, display_name]) => ({ id, display_name }))
+      .sort((a, b) => a.display_name.localeCompare(b.display_name));
+  }, [roster, task.assignee_id, task.assignee_name, task.collaborators]);
 
   const addSub = async (e: FormEvent) => {
     e.preventDefault();
@@ -927,6 +965,38 @@ function OverviewTab({
     }
   };
 
+  const saveChildAssignee = async (c: { id: string; version: number; assignee_id: string | null }, nextId: string | null) => {
+    if ((c.assignee_id ?? null) === nextId) return;
+    setChildBusyId(c.id);
+    try {
+      await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
+        patch(`/tasks/${c.id}`, { expected_version: c.version, assignee_id: nextId, confirm_reopen }),
+      );
+      // Invite onto the parent as a collaborator when assigning subtask work to a teammate.
+      if (nextId && nextId !== task.assignee_id) {
+        const existing = ((task.collaborators ?? []) as { id: string }[]).map((x) => x.id);
+        if (!existing.includes(nextId)) {
+          try {
+            await withReopen(t("task.reopen_hint"), (confirm_reopen) =>
+              patch(`/tasks/${task.id}`, {
+                expected_version: task.version,
+                collaborator_ids: [...existing, nextId],
+                confirm_reopen,
+              }),
+            );
+          } catch {
+            /* child assignee already saved; collaborator invite is best-effort */
+          }
+        }
+      }
+      onRefresh();
+    } catch (err) {
+      error(err);
+    } finally {
+      setChildBusyId(null);
+    }
+  };
+
   const deleteChild = async (c: { id: string; title: string }) => {
     const ok = await confirm({
       title: t("common.delete"),
@@ -948,6 +1018,33 @@ function OverviewTab({
     }
   };
 
+  const toggleChildDone = async (c: { id: string; version: number; stage: string; title: string }) => {
+    const done = c.stage === "successfully_done";
+    const to = done ? "todo" : "successfully_done";
+    setChildBusyId(c.id);
+    try {
+      const body: Record<string, unknown> = { to, expected_version: c.version };
+      if (done) body.note = t("task.subtask_reopen_note");
+      await post(`/tasks/${c.id}/stage`, body, newKey());
+      onRefresh();
+    } catch (err) {
+      const e = err as ApiError;
+      if (
+        e.code === "owner_only_stage" ||
+        e.code === "owner_only" ||
+        e.code === "self_approval" ||
+        e.code === "assignee_only_status" ||
+        e.code === "assignee_required_for_status"
+      ) {
+        toast(e.message || t("sprint_board.status_assignee_only"), "error");
+      } else {
+        error(err);
+      }
+    } finally {
+      setChildBusyId(null);
+    }
+  };
+
   return (
     <div className="tp-overview">
       <section className="tp-block">
@@ -956,7 +1053,7 @@ function OverviewTab({
         </div>
         <textarea
           className="tp-expected-input"
-          rows={5}
+          rows={2}
           value={descDraft}
           disabled={descBusy}
           onChange={(e) => setDescDraft(e.target.value)}
@@ -980,8 +1077,20 @@ function OverviewTab({
           {childTasks.map((c: any) => {
             const busy = childBusyId === c.id;
             const editing = editingChildId === c.id;
+            const done = c.stage === "successfully_done";
             return (
-              <div key={c.id} className="tp-child-row">
+              <div key={c.id} className={`tp-child-row${done ? " is-done" : ""}`}>
+                <button
+                  type="button"
+                  className={`tp-sub-check${done ? " checked" : ""}`}
+                  aria-pressed={done}
+                  aria-label={done ? t("task.subtask_mark_open") : t("task.subtask_mark_done")}
+                  title={done ? t("task.subtask_mark_open") : t("task.subtask_mark_done")}
+                  disabled={busy}
+                  onClick={() => void toggleChildDone(c)}
+                >
+                  {done ? <Check size={12} strokeWidth={3} aria-hidden /> : null}
+                </button>
                 {editing ? (
                   <input
                     className="grow tp-child-edit"
@@ -1013,8 +1122,30 @@ function OverviewTab({
                     {c.title}
                   </button>
                 )}
-                <span className="mono tiny muted">{c.key}</span>
-                <Chip tone={c.stage === "successfully_done" ? "green" : c.stage === "todo" ? "gray" : "amber"}>
+                <label className="tp-child-assignee" title={t("task.assignee")}>
+                  {c.assignee_name ? <Avatar name={c.assignee_name} size={18} /> : null}
+                  <select
+                    className="tp-child-assignee-select"
+                    value={c.assignee_id ?? ""}
+                    disabled={busy || (!teamAssignees.length && !c.assignee_id)}
+                    aria-label={t("task.assignee")}
+                    onChange={(e) => void saveChildAssignee(c, e.target.value || null)}
+                  >
+                    <option value="">{t("task.unassigned")}</option>
+                    {teamAssignees.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.display_name}
+                      </option>
+                    ))}
+                    {c.assignee_id && c.assignee_name && !teamAssignees.some((m) => m.id === c.assignee_id) ? (
+                      <option value={c.assignee_id}>{c.assignee_name}</option>
+                    ) : null}
+                  </select>
+                </label>
+                <span className="mono tiny muted" title={c.key}>
+                  {taskNumber(c.key)}
+                </span>
+                <Chip tone={done ? "green" : c.stage === "todo" ? "gray" : "amber"}>
                   {t(`stage.${c.stage}`)}
                 </Chip>
                 <button
@@ -1108,12 +1239,19 @@ function CommentsTab({ taskId, taskKey, focusId, tz, lang }: { taskId: string; t
   const { data, refresh } = useApi<{ items: any[] }>(`/tasks/${taskId}/comments`);
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const [replyTo, setReplyTo] = useState<{ id: string; author_name: string; body: string } | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const focusRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const members = session?.members.filter((m) => m.state !== "inactive") ?? [];
   const meId = session?.me.id;
+  const byId = useCallback(() => {
+    const map = new Map<string, any>();
+    for (const c of data?.items ?? []) map.set(c.id, c);
+    return map;
+  }, [data?.items]);
 
   useEffect(() => {
     if (!focusId || !data) return;
@@ -1124,6 +1262,11 @@ function CommentsTab({ taskId, taskKey, focusId, tz, lang }: { taskId: string; t
       post(`/comments/${c.id}/open`, { revision: c.revision }).catch(() => null);
     }
   }, [focusId, data]);
+
+  useEffect(() => {
+    if (!listRef.current || focusId) return;
+    listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [data?.items?.length, focusId]);
 
   const mentionCandidates =
     mentionQuery === null
@@ -1165,13 +1308,27 @@ function CommentsTab({ taskId, taskKey, focusId, tz, lang }: { taskId: string; t
     });
   };
 
+  const startReply = (c: any) => {
+    if (c.deleted || !c.body) return;
+    setReplyTo({ id: c.id, author_name: c.author_name, body: c.body });
+    requestAnimationFrame(() => taRef.current?.focus());
+  };
+
   const send = async (e: FormEvent) => {
     e.preventDefault();
     if (!body.trim()) return;
     setBusy(true);
     try {
-      await post(`/tasks/${taskId}/comments`, { body: body.trim() }, newKey());
+      await post(
+        `/tasks/${taskId}/comments`,
+        {
+          body: body.trim(),
+          parent_comment_id: replyTo?.id ?? null,
+        },
+        newKey(),
+      );
       setBody("");
+      setReplyTo(null);
       setMentionQuery(null);
       refresh();
       invalidateAll();
@@ -1192,45 +1349,81 @@ function CommentsTab({ taskId, taskKey, focusId, tz, lang }: { taskId: string; t
     }
   };
 
+  const items = data?.items ?? [];
+  const parents = byId();
+
   return (
-    <div className="stack comments">
-      {!data?.items.length && <Empty title={t("task.no_comments")} />}
-      <div className="comment-list">
-        {data?.items.map((c) => (
-          <div key={c.id} id={`cmt-${c.id}`} ref={c.id === focusId ? focusRef : undefined} className={`comment${c.id === focusId ? " focus" : ""}${c.deleted ? " deleted" : ""}`}>
-            <Avatar name={c.author_name} size={32} owner={session?.members.find((m) => m.id === c.author_id)?.role === "super_admin"} />
-            <div className="comment-main grow">
-              <div className="comment-meta">
-                <strong className="comment-author">{c.author_name}</strong>
-                <span className="comment-time muted tiny">{fmtTime(c.created_at, lang, tz)}</span>
-                {c.edited_at && <span className="muted tiny">({t("task.edited")})</span>}
-              </div>
-              {c.deleted ? (
-                <div className="muted small">{t("task.comment_deleted")}</div>
-              ) : (
-                <CommentBody body={c.body} members={members} meId={meId} />
-              )}
-              <div className="comment-actions">
-                {!c.mine && !c.deleted && !c.receipt?.read_at && (
-                  <button type="button" className="comment-action" onClick={() => markRead(c)}>
-                    {t("task.mark_read")}
-                  </button>
+    <div className="stack comments chat-thread">
+      {!items.length && <Empty title={t("task.no_comments")} />}
+      <div className="comment-list chat-list" ref={listRef}>
+        {items.map((c) => {
+          const parent = c.parent_comment_id ? parents.get(c.parent_comment_id) : null;
+          return (
+            <div
+              key={c.id}
+              id={`cmt-${c.id}`}
+              ref={c.id === focusId ? focusRef : undefined}
+              className={`chat-row${c.mine ? " is-mine" : ""}${c.id === focusId ? " focus" : ""}${c.deleted ? " deleted" : ""}`}
+            >
+              <Avatar name={c.author_name} size={34} owner={session?.members.find((m) => m.id === c.author_id)?.role === "super_admin"} />
+              <div className="chat-bubble">
+                <div className="chat-bubble-head">
+                  <strong className="comment-author">{c.author_name}</strong>
+                  {c.edited_at && <span className="muted tiny">({t("task.edited")})</span>}
+                </div>
+                {parent && !c.deleted ? (
+                  <div className="chat-quote">
+                    <strong className="chat-quote-author">{parent.author_name}</strong>
+                    <div className="chat-quote-body">
+                      {parent.deleted || !parent.body ? t("task.comment_deleted") : parent.body}
+                    </div>
+                  </div>
+                ) : null}
+                {c.deleted ? (
+                  <div className="muted small">{t("task.comment_deleted")}</div>
+                ) : (
+                  <CommentBody body={c.body} members={members} meId={meId} />
                 )}
+                <div className="chat-bubble-foot">
+                  <span className="comment-time muted tiny">{fmtTimeOnly(c.created_at, lang, tz)}</span>
+                  {!c.deleted && (
+                    <button type="button" className="comment-action chat-reply-btn" onClick={() => startReply(c)}>
+                      <CornerUpLeft size={12} aria-hidden />
+                      {t("task.reply")}
+                    </button>
+                  )}
+                  {!c.mine && !c.deleted && !c.receipt?.read_at && (
+                    <button type="button" className="comment-action" onClick={() => markRead(c)}>
+                      {t("task.mark_read")}
+                    </button>
+                  )}
+                </div>
                 {c.mine && c.read_by?.length > 0 && (
-                  <span className="muted tiny">
+                  <span className="muted tiny chat-read-by">
                     {t("task.read_by")}: {c.read_by.map((r: any) => r.name).join(", ")}
                   </span>
                 )}
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
-      <form className="comment-compose" onSubmit={send}>
+      <form className="comment-compose chat-compose" onSubmit={send}>
+        {replyTo ? (
+          <div className="chat-replying">
+            <div className="chat-replying-main">
+              <span className="muted tiny">{t("task.replying_to", { name: replyTo.author_name })}</span>
+              <div className="chat-replying-preview ellipsis">{replyTo.body}</div>
+            </div>
+            <button type="button" className="icon-btn" aria-label={t("common.cancel")} onClick={() => setReplyTo(null)}>
+              <X size={14} />
+            </button>
+          </div>
+        ) : null}
         <div className="comment-compose-box">
           <textarea
             ref={taRef}
-            rows={3}
+            rows={2}
             value={body}
             onChange={(e) => {
               setBody(e.target.value);
@@ -1257,7 +1450,7 @@ function CommentsTab({ taskId, taskKey, focusId, tz, lang }: { taskId: string; t
               if (["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) return;
               detectMention(body, (e.target as HTMLTextAreaElement).selectionStart);
             }}
-            placeholder={t("task.comment_ph", { key: taskKey })}
+            placeholder={t("task.comment_ph")}
           />
           {mentionQuery !== null && (
             <div className="mention-menu" role="listbox">

@@ -520,25 +520,6 @@ export function EditProjectModal({
             placeholder={t("projects.type_placeholder")}
           />
         </Field>
-        <Field label={t("projects.department")} required error={fieldErr.department_id} hint={t("projects.department_hint")}>
-          <select
-            value={deptId}
-            onChange={(e) => {
-              const next = e.target.value;
-              setDeptId(next);
-              setCollabDeptIds((prev) => prev.filter((id) => id !== next));
-            }}
-            disabled={!includedDepts.length}
-            required
-          >
-            <option value="">{includedDepts.length ? t("projects.pick_department") : t("common.loading")}</option>
-            {includedDepts.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </Field>
         {includedDepts.filter((d) => d.id !== deptId).length > 0 && (
           <Field
             label={t("projects.collaborating_departments")}

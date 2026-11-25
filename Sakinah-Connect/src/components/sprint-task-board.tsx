@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  Crosshair,
   EyeOff,
   Hourglass,
   ListTodo,
@@ -212,13 +213,33 @@ function CollaboratorsCell({
       <span className="muted tiny">—</span>
     );
   }
+  const collaborators = task.collaborators ?? [];
+  const shown = collaborators.slice(0, 3);
+  const extra = Math.max(0, collaborators.length - shown.length);
+  const names = collaborators.map((c) => c.display_name).join(", ");
   return (
-    <label className="sprint-collab-pick">
-      {(task.collaborators ?? []).slice(0, 2).map((c) => (
-        <Avatar key={c.id} name={c.display_name} size={18} />
-      ))}
+    <label
+      className={`sprint-collab-pick is-stack${selected.length ? " has-people" : ""}`}
+      title={names || t("task.add_collaborator")}
+    >
+      <span className="sprint-collab-face" aria-hidden>
+        {shown.length ? (
+          <span className="sprint-collab-stack">
+            {shown.map((c) => (
+              <Avatar key={c.id} name={c.display_name} size={22} />
+            ))}
+            {extra > 0 ? <span className="sprint-collab-more">+{extra}</span> : null}
+          </span>
+        ) : (
+          <span className="sprint-collab-empty">
+            <UserPlus size={13} />
+            <span>{t("task.collaborators_add_short")}</span>
+          </span>
+        )}
+        {selected.length ? <span className="sprint-collab-edit">{t("task.collaborators_edit_short")}</span> : null}
+      </span>
       <select
-        className="sprint-board-select"
+        className="sprint-collab-input"
         value=""
         aria-label={t("task.collaborators")}
         onChange={(e) => {
@@ -769,38 +790,39 @@ export function SprintTaskBoard({
                     </colgroup>
                     <thead>
                       <tr>
-                        <th>
+                        <th className="sprint-board-th-name">
                           <span className="sprint-board-th">
                             <Type size={12} aria-hidden />
                             <span className="sprint-board-th-label">{t("task.title")}</span>
                           </span>
                         </th>
-                        <th>
+                        <th className="sprint-board-th-assignee">
                           <span className="sprint-board-th">
                             <Users size={12} aria-hidden />
                             <span className="sprint-board-th-label">{t("task.assignee")}</span>
                           </span>
                         </th>
-                        <th>
+                        <th className="sprint-board-th-collab">
                           <span className="sprint-board-th">
                             <UserPlus size={12} aria-hidden />
                             <span className="sprint-board-th-label">{t("task.collaborators")}</span>
                           </span>
                         </th>
-                        <th>
+                        <th className="sprint-board-th-due">
                           <span className="sprint-board-th">
                             <CalendarDays size={12} aria-hidden />
                             <span className="sprint-board-th-label">{t("task.due")}</span>
                           </span>
                         </th>
-                        <th>
+                        <th className="sprint-board-th-estimate">
                           <span className="sprint-board-th">
                             <Hourglass size={12} aria-hidden />
                             <span className="sprint-board-th-label">{t("sprint_board.estimate")}</span>
                           </span>
                         </th>
-                        <th>
+                        <th className="sprint-board-th-urgency">
                           <span className="sprint-board-th">
+                            <Crosshair size={12} aria-hidden />
                             <span className="sprint-board-th-label">{t("task.urgency")}</span>
                           </span>
                         </th>
@@ -853,7 +875,7 @@ export function SprintTaskBoard({
                               <td className="sprint-board-col-name">
                                 <div
                                   className="sprint-board-name-cell"
-                                  style={isChild ? { paddingInlineStart: 18 } : undefined}
+                                  style={isChild ? { paddingInlineStart: 22 } : undefined}
                                 >
                                   {!isChild && childCount > 0 ? (
                                     <button
@@ -869,9 +891,7 @@ export function SprintTaskBoard({
                                         <ChevronRight size={14} />
                                       )}
                                     </button>
-                                  ) : (
-                                    <span className="sprint-board-expand-spacer" aria-hidden />
-                                  )}
+                                  ) : null}
                                   <span className="sprint-board-title" title={row.title}>
                                     {row.title}
                                   </span>
@@ -886,7 +906,7 @@ export function SprintTaskBoard({
                                   )}
                                 </div>
                               </td>
-                              <td onClick={(e) => e.stopPropagation()}>
+                              <td className="sprint-board-col-assignee" onClick={(e) => e.stopPropagation()}>
                                 {locked ? (
                                   <span className="sprint-board-cell-control">
                                     {row.assignee_name ? <Avatar name={row.assignee_name} size={20} /> : null}
@@ -920,7 +940,7 @@ export function SprintTaskBoard({
                                   </label>
                                 )}
                               </td>
-                              <td onClick={(e) => e.stopPropagation()}>
+                              <td className="sprint-board-col-collab" onClick={(e) => e.stopPropagation()}>
                                 <CollaboratorsCell
                                   task={row}
                                   roster={roster}
@@ -949,7 +969,7 @@ export function SprintTaskBoard({
                                   </label>
                                 )}
                               </td>
-                              <td onClick={(e) => e.stopPropagation()}>
+                              <td className="sprint-board-col-estimate" onClick={(e) => e.stopPropagation()}>
                                 <EstimateCell
                                   minutes={row.estimate_minutes}
                                   locked={locked}
@@ -1089,7 +1109,7 @@ export function SprintTaskBoard({
                                 </button>
                               </div>
                             </td>
-                            <td onClick={(e) => e.stopPropagation()}>
+                            <td className="sprint-board-col-assignee" onClick={(e) => e.stopPropagation()}>
                               <label className="sprint-board-cell-control">
                                 <select
                                   className="sprint-board-select"
@@ -1125,7 +1145,7 @@ export function SprintTaskBoard({
                                 />
                               </label>
                             </td>
-                            <td onClick={(e) => e.stopPropagation()}>
+                            <td className="sprint-board-col-estimate" onClick={(e) => e.stopPropagation()}>
                               <input
                                 className="sprint-board-select"
                                 type="text"

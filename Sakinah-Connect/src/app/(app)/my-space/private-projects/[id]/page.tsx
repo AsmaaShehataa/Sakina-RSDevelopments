@@ -10,17 +10,17 @@ import { useCrumbs } from "@/components/shell";
 import { useConfirm, useSession, useToast } from "@/components/providers";
 import { BlockNotesEditor } from "@/components/block-notes-editor";
 import { openTask } from "@/components/task-panel";
+import { PersonalTaskComposer } from "@/components/personal-task-composer";
 import {
   Chip,
   Empty,
   ErrorState,
-  Field,
   Modal,
   Spinner,
   StageChip,
   StageMenu,
 } from "@/components/ui";
-import { STAGES, type Stage } from "@/lib/shared/constants";
+import { type Stage } from "@/lib/shared/constants";
 
 type PersonalProject = {
   id: string;
@@ -80,7 +80,6 @@ export default function PrivateProjectDetailPage() {
 
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
-  const [taskTitle, setTaskTitle] = useState("");
   const [busy, setBusy] = useState(false);
 
   const assigned = useApi<{ items: LinkedTask[] }>("/tasks?scope=assigned&limit=200&sort=updated");
@@ -89,24 +88,6 @@ export default function PrivateProjectDetailPage() {
     () => (assigned.data?.items ?? []).filter((x) => !linkedIds.has(x.id)),
     [assigned.data?.items, linkedIds],
   );
-
-  const createTask = async () => {
-    const title = taskTitle.trim();
-    if (!title || !project) return;
-    setBusy(true);
-    try {
-      await post("/personal-tasks", { title, personal_project_id: project.id }, newKey());
-      invalidateAll();
-      setTaskTitle("");
-      setNewTaskOpen(false);
-      refresh();
-      toast(t("my_space.tasks.personal_created"), "success");
-    } catch (e) {
-      error(e);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const linkTask = async (taskId: string) => {
     setBusy(true);
@@ -216,8 +197,6 @@ export default function PrivateProjectDetailPage() {
                 <StageMenu
                   stage={task.stage}
                   role={(session?.me.role as any) || "employee"}
-                  freeMove
-                  stages={[...STAGES]}
                   onSelect={(to) => void setPersonalStage(task, to)}
                 />
               </li>
@@ -265,21 +244,12 @@ export default function PrivateProjectDetailPage() {
         />
       </section>
 
-      <Modal open={newTaskOpen} onClose={() => !busy && setNewTaskOpen(false)} title={t("my_space.tasks.new_personal")} small>
-        <div className="stack" style={{ gap: 12 }}>
-          <Field label={t("my_space.tasks.title_field")} required>
-            <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} autoFocus />
-          </Field>
-          <div className="row end" style={{ gap: 8 }}>
-            <button type="button" className="btn" onClick={() => setNewTaskOpen(false)} disabled={busy}>
-              {t("common.cancel")}
-            </button>
-            <button type="button" className="btn primary" disabled={busy || !taskTitle.trim()} onClick={() => void createTask()}>
-              {t("common.create")}
-            </button>
-          </div>
-        </div>
-      </Modal>
+      <PersonalTaskComposer
+        open={newTaskOpen}
+        onClose={() => setNewTaskOpen(false)}
+        onCreated={() => refresh()}
+        defaultProjectId={project.id}
+      />
 
       <Modal open={linkOpen} onClose={() => !busy && setLinkOpen(false)} title={t("my_space.projects.link_task")} wide>
         <div className="stack" style={{ gap: 8, maxHeight: 360, overflow: "auto" }}>

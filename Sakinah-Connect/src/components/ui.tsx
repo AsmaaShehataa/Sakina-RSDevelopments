@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, Lock, X } from "lucide-react";
 import { initials } from "@/lib/shared/format";
-import { STAGES, TRANSITIONS, type Stage } from "@/lib/shared/constants";
+import { BOARD_STAGES, STAGES, TRANSITIONS, type Stage } from "@/lib/shared/constants";
 import { useT } from "@/lib/client/i18n";
 
 // ------------------------------------------------------------------ small pieces
@@ -438,13 +439,14 @@ export function Menu({
       className={`menu-pop ${align}${fixed ? " is-fixed" : ""}`}
       role="menu"
       style={
-        fixed && fixedPos
+        fixed
           ? {
               position: "fixed",
-              top: fixedPos.top,
-              left: fixedPos.left,
-              right: fixedPos.right,
+              top: fixedPos?.top ?? -9999,
+              left: fixedPos?.left,
+              right: fixedPos?.right,
               bottom: "auto",
+              visibility: fixedPos ? "visible" : "hidden",
             }
           : undefined
       }
@@ -473,6 +475,11 @@ export function Menu({
     </div>
   ) : null;
 
+  const toggle = () => {
+    setIdx(Math.max(0, items.findIndex((i) => i.checked)));
+    setOpen((v) => !v);
+  };
+
   return (
     <div className={`menu ${className ?? ""}`} ref={ref} onKeyDown={onKey} onClick={(e) => e.stopPropagation()}>
       <button
@@ -482,11 +489,11 @@ export function Menu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        onClick={() => (setIdx(Math.max(0, items.findIndex((i) => i.checked))), setOpen(!open))}
+        onClick={toggle}
       >
         {trigger}
       </button>
-      {menuPop}
+      {fixed && typeof document !== "undefined" ? createPortal(menuPop, document.body) : menuPop}
     </div>
   );
 }
@@ -499,10 +506,10 @@ export function StageMenu({
   pending,
   compact = true,
   label,
-  fixed = false,
+  fixed = true,
   stages,
   labels,
-  freeMove = false,
+  freeMove = true,
 }: {
   stage: Stage;
   role: "super_admin" | "manager" | "employee" | "owner" | "engineer";
@@ -512,17 +519,23 @@ export function StageMenu({
   label?: string;
   /** Use fixed menu positioning so table overflow does not clip the list. */
   fixed?: boolean;
-  /** Limit options (e.g. board: To-do / In progress / Completed). */
+  /** Limit options (default: Todo / In progress / Completed). */
   stages?: readonly Stage[];
   /** Optional display labels keyed by stage. */
   labels?: Partial<Record<Stage, string>>;
-  /** Allow any listed stage without transition / role gating (board mode). */
+  /** Allow any listed stage without transition / role gating (board mode). Default true. */
   freeMove?: boolean;
 }) {
   const { t } = useT();
   const canAdmin = role === "super_admin" || role === "owner" || role === "manager";
-  const options = stages ?? STAGES;
-  const display = (s: Stage) => labels?.[s] ?? t(`stage.${s}`);
+  const options = stages ?? BOARD_STAGES;
+  const boardLabel = (s: Stage) => {
+    if (s === "todo") return t("sprint_board.stage.todo");
+    if (s === "in_progress") return t("sprint_board.stage.in_progress");
+    if (s === "successfully_done") return t("sprint_board.stage.completed");
+    return t(`stage.${s}`);
+  };
+  const display = (s: Stage) => labels?.[s] ?? boardLabel(s);
   // Map review pipeline stages onto the simplified board option for highlight.
   const current =
     freeMove && !options.includes(stage)
