@@ -8937,6 +8937,181 @@ html[dir="rtl"] .chat-quote {
 .ms-notes-head {
   margin-bottom: 12px;
 }
+.ms-notes-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(17, 19, 16, 0.03);
+}
+.ms-notes-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ms-notes-tab.is-active {
+  background: #111310;
+  color: #fff;
+}
+.ms-notes-shell-shared {
+  min-height: min(78vh, 860px);
+}
+.ms-notes-shared-pane {
+  overflow: auto;
+}
+.ms-notes-shared-meta {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 16px 8px;
+  text-align: left;
+}
+.ms-notes-shared-pane .tn-root {
+  align-items: stretch;
+}
+.ms-notes-share-panel,
+.ms-notes-replies,
+.ms-notes-reply-composer {
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border);
+  text-align: start;
+}
+.ms-notes-share {
+  margin-bottom: 10px;
+}
+.ms-notes-share-label {
+  font-size: 13px;
+  font-weight: 650;
+  margin-bottom: 2px;
+  text-align: start;
+}
+.ms-notes-share-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+}
+.ms-notes-share-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.ms-notes-share-input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  background: #fff;
+}
+.ms-notes-share-input:focus {
+  outline: none;
+  border-color: #c5ccd4;
+  box-shadow: 0 0 0 3px rgba(32, 33, 36, 0.04);
+}
+.ms-notes-share-field .mention-menu {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+.ms-notes-share-selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ms-notes-share-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #f3f5f7;
+  font-size: 12px;
+}
+.ms-notes-share-chip-x {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+  color: var(--muted);
+  font-size: 14px;
+}
+.ms-notes-share-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-top: 0;
+}
+.ms-notes-reply-compose-box {
+  position: relative;
+}
+.ms-notes-replies h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.ms-notes-reply-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ms-notes-reply {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fafaf8;
+}
+.ms-notes-reply-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ms-notes-reply-head strong {
+  font-size: 13px;
+}
+.ms-notes-reply-del {
+  margin-inline-start: auto;
+  min-height: 28px;
+  padding: 2px 6px;
+}
+.ms-notes-reply-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.ms-notes-reply-input {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  margin-bottom: 8px;
+  background: #fff;
+}
 .ms-notes-shell {
   display: grid;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
@@ -9005,6 +9180,8 @@ html[dir="rtl"] .chat-quote {
   gap: 8px;
   padding: 12px 16px 4px;
   border-bottom: 1px solid var(--border);
+  text-align: start;
+  direction: ltr;
 }
 .ms-notes-title {
   flex: 1;
@@ -9024,6 +9201,21 @@ html[dir="rtl"] .chat-quote {
   flex: 1;
   border: none;
   box-shadow: none;
+}
+.ms-notes-editor .tn-toolbar {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 16px 0;
+  justify-content: flex-start;
+}
+.ms-notes-editor .tn-toolbar > .muted {
+  text-align: left;
+  margin-right: auto;
+  padding-left: 0;
+}
+.ms-notes-editor .tn-frame {
+  margin: 8px 16px 12px;
+  width: auto;
 }
 .ms-project-grid {
   display: grid;

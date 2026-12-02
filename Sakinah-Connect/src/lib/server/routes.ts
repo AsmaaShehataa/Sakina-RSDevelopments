@@ -483,6 +483,24 @@ route("PATCH", "/personal-notes/:id", async ({ actor, params, json }) =>
 );
 route("DELETE", "/personal-notes/:id", async ({ actor, params }) => mySpace.deletePersonalNote(actor, params.id));
 
+route("GET", "/shared-notes", async ({ actor, query }) =>
+  mySpace.listSharedNotes(actor, { q: query.get("q") ?? undefined }),
+);
+route("POST", "/shared-notes", async ({ actor, json }) => mySpace.createSharedNote(actor, await json()), {
+  idempotent: true,
+});
+route("GET", "/shared-notes/:id", async ({ actor, params }) => mySpace.getSharedNote(actor, params.id));
+route("PATCH", "/shared-notes/:id", async ({ actor, params, json }) =>
+  mySpace.updateSharedNote(actor, params.id, await json()),
+);
+route("DELETE", "/shared-notes/:id", async ({ actor, params }) => mySpace.deleteSharedNote(actor, params.id));
+route("POST", "/shared-notes/:id/replies", async ({ actor, params, json }) =>
+  mySpace.createSharedNoteReply(actor, params.id, await json()),
+);
+route("DELETE", "/shared-notes/:id/replies/:replyId", async ({ actor, params }) =>
+  mySpace.deleteSharedNoteReply(actor, params.id, params.replyId),
+);
+
 // ------------------------------------------------------------------ My Space · Planning
 route("GET", "/planner/setup", async ({ actor }) => planner.getPlannerSetup(actor));
 route("POST", "/planner/connect", async ({ actor, json }) => planner.connectPlanner(actor, await json()), {

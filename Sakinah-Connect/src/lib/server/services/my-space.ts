@@ -1,7 +1,7 @@
-import { tx, one, maybeOne, q, pool } from "../db";
+import { tx, one, maybeOne, q, pool, type Db } from "../db";
 import type { Actor } from "../auth";
 import { forbidden, invalid, notFound, parse } from "../errors";
-import { checkVersion, logActivity } from "../core";
+import { checkVersion, logActivity, notify } from "../core";
 import {
   personalNoteCreateSchema,
   personalNoteUpdateSchema,
@@ -10,6 +10,9 @@ import {
   personalProjectUpdateSchema,
   personalTaskCreateSchema,
   personalTaskUpdateSchema,
+  sharedNoteCreateSchema,
+  sharedNoteReplyCreateSchema,
+  sharedNoteUpdateSchema,
 } from "../../shared/validation";
 
 const EMPTY_DOC = { type: "doc" as const, content: [{ type: "paragraph" }] };
@@ -520,6 +523,355 @@ export async function deletePersonalNote(actor: Actor, id: string) {
   return tx(async (c) => {
     await requirePersonalNote(c, actor, id, true);
     await c.query(`delete from personal_notes where id=$1`, [id]);
+    return { ok: true };
+  });
+}
+
+// ------------------------------------------------------------------ shared notes
+function sharedNoteListDto(row: any, actorId: string) {
+  return {
+    id: row.id,
+    title: row.title,
+    notes_doc: row.notes_doc,
+    version: row.version,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    author: {
+      id: row.author_id,
+      display_name: row.author_name ?? null,
+    },
+    reply_count: Number(row.reply_count ?? 0),
+    participant_ids: (row.participant_ids as string[] | null) ?? [],
+    can_edit: row.author_id === actorId,
+  };
+}
+
+function sharedReplyDto(row: any) {
+  return {
+    id: row.id,
+    note_id: row.note_id,
+    body_doc: row.body_doc,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    author: {
+      id: row.author_id,
+      display_name: row.author_name ?? null,
+    },
+  };
+}
+
+async function assertActiveWorkspaceMembers(c: Db, workspaceId: string, ids: string[]) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return [] as string[];
+  const rows = await q(
+    c,
+    `select id from members
+      where workspace_id=$1 and state='active' and id = any($2::uuid[])`,
+    [workspaceId, unique],
+  );
+  if (rows.length !== unique.length) {
+    throw invalid("One or more members are not active in this workspace.");
+  }
+  return unique;
+}
+
+async function grantSharedNoteAccess(
+  c: Db,
+  noteId: string,
+  memberIds: string[],
+  via: "share" | "mention",
+  createdBy: string,
+) {
+  for (const memberId of memberIds) {
+    if (memberId === createdBy) continue;
+    await c.query(
+      `insert into shared_note_access (note_id, member_id, via, created_by)
+       values ($1,$2,$3,$4)
+       on conflict (note_id, member_id) do update
+         set via = case
+           when shared_note_access.via = 'share' or excluded.via = 'share' then 'share'
+           else excluded.via
+         end`,
+      [noteId, memberId, via, createdBy],
+    );
+  }
+}
+
+async function canViewSharedNote(c: Db, actor: Actor, noteId: string) {
+  return maybeOne(
+    c,
+    `select sn.*
+       from shared_notes sn
+      where sn.id=$1 and sn.workspace_id=$2
+        and (
+          sn.author_id=$3
+          or exists (
+            select 1 from shared_note_access a
+             where a.note_id=sn.id and a.member_id=$3
+          )
+        )`,
+    [noteId, actor.workspaceId, actor.id],
+  );
+}
+
+async function requireSharedNoteView(c: Db, actor: Actor, id: string, forUpdate = false) {
+  const row = await canViewSharedNote(c, actor, id);
+  if (!row) throw notFound("Shared note");
+  if (forUpdate) {
+    const locked = await one(c, `select * from shared_notes where id=$1 for update`, [id]);
+    return locked;
+  }
+  return row;
+}
+
+async function requireSharedNoteAuthor(c: Db, actor: Actor, id: string) {
+  const row = await maybeOne(c, `select * from shared_notes where id=$1 and workspace_id=$2 for update`, [
+    id,
+    actor.workspaceId,
+  ]);
+  if (!row) throw notFound("Shared note");
+  if (row.author_id !== actor.id) throw forbidden("Only the author can change this shared note.");
+  return row;
+}
+
+async function loadSharedNoteDetail(c: Db, actor: Actor, id: string) {
+  const note = await requireSharedNoteView(c, actor, id);
+  const author = await maybeOne(c, `select id, display_name from members where id=$1`, [note.author_id]);
+  const access = await q(c, `select member_id from shared_note_access where note_id=$1`, [id]);
+  const replies = await q(
+    c,
+    `select r.*, m.display_name as author_name
+       from shared_note_replies r
+       join members m on m.id = r.author_id
+      where r.note_id=$1
+      order by r.created_at asc`,
+    [id],
+  );
+  return {
+    ...sharedNoteListDto(
+      {
+        ...note,
+        author_name: author?.display_name,
+        reply_count: replies.length,
+        participant_ids: access.map((a) => a.member_id as string),
+      },
+      actor.id,
+    ),
+    replies: replies.map(sharedReplyDto),
+  };
+}
+
+export async function listSharedNotes(actor: Actor, qy: { q?: string } = {}) {
+  const search = (qy.q ?? "").trim();
+  const params: unknown[] = [actor.workspaceId, actor.id];
+  let sql = `
+    select sn.*,
+           a.display_name as author_name,
+           (select count(*)::int from shared_note_replies r where r.note_id=sn.id) as reply_count,
+           coalesce(
+             (select array_agg(x.member_id::text order by x.member_id)
+                from shared_note_access x where x.note_id=sn.id),
+             '{}'::text[]
+           ) as participant_ids
+      from shared_notes sn
+      join members a on a.id = sn.author_id
+     where sn.workspace_id=$1
+       and (
+         sn.author_id=$2
+         or exists (
+           select 1 from shared_note_access acc
+            where acc.note_id=sn.id and acc.member_id=$2
+         )
+       )`;
+  if (search) {
+    params.push(`%${search.replace(/[%_]/g, "\\$&")}%`);
+    sql += ` and sn.title ilike $${params.length} escape '\\'`;
+  }
+  sql += ` order by sn.updated_at desc`;
+  const items = await q(pool(), sql, params);
+  return { items: items.map((row) => sharedNoteListDto(row, actor.id)) };
+}
+
+export async function getSharedNote(actor: Actor, id: string) {
+  return tx(async (c) => loadSharedNoteDetail(c, actor, id));
+}
+
+export async function createSharedNote(actor: Actor, input: unknown) {
+  const d = parse(sharedNoteCreateSchema, input);
+  return tx(async (c) => {
+    const shareWith = await assertActiveWorkspaceMembers(c, actor.workspaceId, d.share_with ?? []);
+    const mentionIds = await assertActiveWorkspaceMembers(c, actor.workspaceId, d.mention_ids ?? []);
+    const row = await one(
+      c,
+      `insert into shared_notes (workspace_id, author_id, title, notes_doc)
+       values ($1,$2,$3,$4)
+       returning *`,
+      [
+        actor.workspaceId,
+        actor.id,
+        d.title?.trim() || "Untitled",
+        JSON.stringify(d.notes_doc ?? EMPTY_DOC),
+      ],
+    );
+    await grantSharedNoteAccess(c, row.id, shareWith, "share", actor.id);
+    await grantSharedNoteAccess(c, row.id, mentionIds, "mention", actor.id);
+
+    const title = row.title as string;
+    if (shareWith.length) {
+      await notify(c, {
+        workspaceId: actor.workspaceId,
+        actorId: actor.id,
+        recipients: shareWith,
+        kind: "mention",
+        title: `${actor.displayName} shared a note with you: ${title}`,
+        payload: { shared_note_id: row.id, via: "share" },
+        dedupe: `shared-note-share:${row.id}:${shareWith.slice().sort().join(",")}`,
+      });
+    }
+    if (mentionIds.length) {
+      await notify(c, {
+        workspaceId: actor.workspaceId,
+        actorId: actor.id,
+        recipients: mentionIds,
+        kind: "mention",
+        title: `${actor.displayName} mentioned you in a note: ${title}`,
+        payload: { shared_note_id: row.id, via: "mention" },
+        dedupe: `shared-note-mention:${row.id}:${mentionIds.slice().sort().join(",")}:1`,
+      });
+    }
+    await logActivity(c, actor, {
+      action: "shared_note.created",
+      entityType: "shared_note",
+      entityId: row.id,
+      note: title,
+    });
+    return loadSharedNoteDetail(c, actor, row.id);
+  });
+}
+
+export async function updateSharedNote(actor: Actor, id: string, input: unknown) {
+  const d = parse(sharedNoteUpdateSchema, input);
+  return tx(async (c) => {
+    const row = await requireSharedNoteAuthor(c, actor, id);
+    checkVersion(row.version, d.expected_version, "shared note");
+
+    const shareWith = d.share_with
+      ? await assertActiveWorkspaceMembers(c, actor.workspaceId, d.share_with)
+      : [];
+    const mentionIds = d.mention_ids
+      ? await assertActiveWorkspaceMembers(c, actor.workspaceId, d.mention_ids)
+      : [];
+
+    const updated = await one(
+      c,
+      `update shared_notes
+          set title=coalesce($1, title),
+              notes_doc=case when $2::boolean then $3 else notes_doc end,
+              version=version+1, updated_at=now()
+        where id=$4
+        returning *`,
+      [
+        d.title ?? null,
+        d.notes_doc !== undefined,
+        d.notes_doc !== undefined ? JSON.stringify(d.notes_doc) : null,
+        id,
+      ],
+    );
+
+    if (shareWith.length) {
+      await grantSharedNoteAccess(c, id, shareWith, "share", actor.id);
+      await notify(c, {
+        workspaceId: actor.workspaceId,
+        actorId: actor.id,
+        recipients: shareWith,
+        kind: "mention",
+        title: `${actor.displayName} shared a note with you: ${updated.title}`,
+        payload: { shared_note_id: id, via: "share" },
+        dedupe: `shared-note-share:${id}:${shareWith.slice().sort().join(",")}:${updated.version}`,
+      });
+    }
+    if (mentionIds.length) {
+      await grantSharedNoteAccess(c, id, mentionIds, "mention", actor.id);
+      await notify(c, {
+        workspaceId: actor.workspaceId,
+        actorId: actor.id,
+        recipients: mentionIds,
+        kind: "mention",
+        title: `${actor.displayName} mentioned you in a note: ${updated.title}`,
+        payload: { shared_note_id: id, via: "mention" },
+        dedupe: `shared-note-mention:${id}:${mentionIds.slice().sort().join(",")}:${updated.version}`,
+      });
+    }
+
+    return loadSharedNoteDetail(c, actor, id);
+  });
+}
+
+export async function deleteSharedNote(actor: Actor, id: string) {
+  return tx(async (c) => {
+    await requireSharedNoteAuthor(c, actor, id);
+    await c.query(`delete from shared_notes where id=$1`, [id]);
+    return { ok: true };
+  });
+}
+
+export async function createSharedNoteReply(actor: Actor, noteId: string, input: unknown) {
+  const d = parse(sharedNoteReplyCreateSchema, input);
+  return tx(async (c) => {
+    const note = await requireSharedNoteView(c, actor, noteId, true);
+    const mentionIds = await assertActiveWorkspaceMembers(c, actor.workspaceId, d.mention_ids ?? []);
+    const reply = await one(
+      c,
+      `insert into shared_note_replies (note_id, author_id, body_doc)
+       values ($1,$2,$3)
+       returning *`,
+      [noteId, actor.id, JSON.stringify(d.body_doc)],
+    );
+    await c.query(`update shared_notes set updated_at=now() where id=$1`, [noteId]);
+    await grantSharedNoteAccess(c, noteId, mentionIds, "mention", actor.id);
+
+    if (mentionIds.length) {
+      await notify(c, {
+        workspaceId: actor.workspaceId,
+        actorId: actor.id,
+        recipients: mentionIds,
+        kind: "mention",
+        title: `${actor.displayName} mentioned you on a shared note: ${note.title}`,
+        payload: { shared_note_id: noteId, reply_id: reply.id, via: "mention" },
+        dedupe: `shared-note-reply-mention:${reply.id}:${mentionIds.slice().sort().join(",")}`,
+      });
+    }
+    if (note.author_id !== actor.id) {
+      await notify(c, {
+        workspaceId: actor.workspaceId,
+        actorId: actor.id,
+        recipients: [note.author_id],
+        kind: "comment",
+        title: `${actor.displayName} replied on your shared note: ${note.title}`,
+        payload: { shared_note_id: noteId, reply_id: reply.id },
+        dedupe: `shared-note-reply:${reply.id}:author`,
+      });
+    }
+
+    const author = await maybeOne(c, `select display_name from members where id=$1`, [actor.id]);
+    return sharedReplyDto({ ...reply, author_name: author?.display_name ?? actor.displayName });
+  });
+}
+
+export async function deleteSharedNoteReply(actor: Actor, noteId: string, replyId: string) {
+  return tx(async (c) => {
+    const note = await requireSharedNoteView(c, actor, noteId, true);
+    const reply = await maybeOne(
+      c,
+      `select * from shared_note_replies where id=$1 and note_id=$2 for update`,
+      [replyId, noteId],
+    );
+    if (!reply) throw notFound("Reply");
+    if (reply.author_id !== actor.id && note.author_id !== actor.id) {
+      throw forbidden("You can only delete your own reply.");
+    }
+    await c.query(`delete from shared_note_replies where id=$1`, [replyId]);
+    await c.query(`update shared_notes set updated_at=now() where id=$1`, [noteId]);
     return { ok: true };
   });
 }

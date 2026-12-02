@@ -114,7 +114,7 @@ export const memberCreateSchema = z
   .object({
     display_name: requiredText(LIMITS.name, "Name"),
     email: emailSchema.nullable().optional(),
-    role: z.enum(["employee"]).optional(),
+    role: z.enum(["employee", "manager", "super_admin"]).optional(),
   })
   .strict();
 export const memberUpdateSchema = z
@@ -123,7 +123,7 @@ export const memberUpdateSchema = z
     display_name: requiredText(LIMITS.name, "Name").optional(),
     email: emailSchema.nullable().optional(),
     state: z.enum(["active", "inactive", "pending"]).optional(),
-    role: z.enum(["employee"]).optional(),
+    role: z.enum(["employee", "manager", "super_admin"]).optional(),
   })
   .strict();
 
@@ -802,6 +802,42 @@ export const personalNoteUpdateSchema = z
       ctx.addIssue({ code: "custom", message: "Provide a title and/or notes document." });
     }
   });
+
+export const sharedNoteCreateSchema = z
+  .object({
+    title: optionalText(LIMITS.title, "Title").optional(),
+    notes_doc: notesDocSchema.optional(),
+    share_with: z.array(uuid).max(100).optional(),
+    mention_ids: z.array(uuid).max(100).optional(),
+  })
+  .strict();
+
+export const sharedNoteUpdateSchema = z
+  .object({
+    expected_version: expectedVersion,
+    title: requiredText(LIMITS.title, "Title").optional(),
+    notes_doc: notesDocSchema.optional(),
+    share_with: z.array(uuid).max(100).optional(),
+    mention_ids: z.array(uuid).max(100).optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (
+      v.title === undefined &&
+      v.notes_doc === undefined &&
+      v.share_with === undefined &&
+      v.mention_ids === undefined
+    ) {
+      ctx.addIssue({ code: "custom", message: "Nothing to update." });
+    }
+  });
+
+export const sharedNoteReplyCreateSchema = z
+  .object({
+    body_doc: notesDocSchema,
+    mention_ids: z.array(uuid).max(100).optional(),
+  })
+  .strict();
 
 export const PLANNER_KINDS = ["block", "meeting", "focus"] as const;
 export const PLANNER_PROVIDERS = ["google", "outlook", "sakinah"] as const;
