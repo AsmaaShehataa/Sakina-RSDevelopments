@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { pool, q } from "@/lib/server/db";
+import { one, pool, q } from "@/lib/server/db";
 import { bootstrapOwner } from "@/lib/server/bootstrap";
 import { login, peekToken, activateWithToken, requestPasswordReset, resetWithToken, resetThrottle } from "@/lib/server/auth";
 import { createMember, updateMember, prepareAccessLink } from "@/lib/server/services/members";
@@ -28,10 +28,15 @@ describe("2. Super Admin authority cannot be acquired", () => {
     expect((await q(pool(), `select id from members where workspace_id=$1 and role='super_admin'`, [fx.workspaceId])).length).toBe(1);
   });
 
-  it("rejects Super Admin in the create payload; employees cannot add members", async () => {
+  it("lets Super Admin create another Super Admin; employees cannot add members", async () => {
     const fx = await fixture();
-    const err = await rejects(createMember(fx.owner, { display_name: "Sneaky", role: "super_admin" as any }));
-    expect([403, 422]).toContain(err.status);
+    const sa = await createMember(fx.owner, {
+      display_name: "Second SA",
+      role: "super_admin",
+      email: `sa2-${Date.now()}@test.local`,
+    });
+    expect(sa.role).toBe("super_admin");
+    expect(sa.state).toBe("pending");
     const denied = await rejects(createMember(fx.engineer, { display_name: "Colleague" }));
     expect(denied.code).toBe("admin_only");
     const m = await createMember(fx.owner, { display_name: "Colleague", role: "employee" });
@@ -47,20 +52,26 @@ describe("2. Super Admin authority cannot be acquired", () => {
     expect([403]).toContain(e2.status);
   });
 
-  it("enforces Super Admin protection in the database itself", async () => {
+  it("enforces protected Owner protection in the database itself", async () => {
     const fx = await fixture();
     await expect(pool().query(`update members set role='employee' where id=$1`, [fx.owner.id])).rejects.toThrow(/protected_owner/);
     await expect(pool().query(`update members set state='inactive' where id=$1`, [fx.owner.id])).rejects.toThrow(/protected_owner/);
     await expect(pool().query(`delete from members where id=$1`, [fx.owner.id])).rejects.toThrow(/protected_owner/);
-    await expect(pool().query(`update members set role='super_admin' where id=$1`, [fx.engineer.id])).rejects.toThrow();
+    // Additional Super Admins may be promoted; the protected Owner still cannot be demoted.
+    await pool().query(`update members set role='super_admin' where id=$1`, [fx.engineer.id]);
+    const row = await one(pool(), `select role from members where id=$1`, [fx.engineer.id]);
+    expect(row.role).toBe("super_admin");
   });
 
-  it("rejects legacy manager workspace role", async () => {
+  it("allows creating a Manager workspace role", async () => {
     const fx = await fixture();
-    const bad = await rejects(createMember(fx.owner, { display_name: "Ops Manager", role: "manager", email: `mgr-${Date.now()}@test.local` } as any));
-    expect(bad.status).toBe(422);
-    const m = await createMember(fx.owner, { display_name: "Ops Manager", role: "employee", email: `emp-${Date.now()}@test.local` });
-    expect(m.role).toBe("employee");
+    const m = await createMember(fx.owner, {
+      display_name: "Ops Manager",
+      role: "manager",
+      email: `mgr-${Date.now()}@test.local`,
+    });
+    expect(m.role).toBe("manager");
+    expect(m.state).toBe("pending");
   });
 });
 

@@ -11,12 +11,14 @@ function appUrl() {
   return (process.env.APP_URL || "http://localhost:3100").replace(/\/$/, "");
 }
 
-/** Add a Manager or Employee membership (Pending until the intended identity activates it). */
+/** Add an Employee, Manager, or Super Admin membership (Pending until the invited person activates it). */
 export async function createMember(actor: Actor, input: unknown) {
   const data = parse(memberCreateSchema, input);
-  if (!canManageMembers(actor.role)) throw forbidden("Only Super Admins and Managers can add members.", "admin_only");
+  if (!canManageMembers(actor.role)) throw forbidden("Only Super Admins can add members.", "admin_only");
   const role: Role = (data.role as Role | undefined) ?? "employee";
-  if ((role as string) === "manager") throw invalid("Manager is no longer a workspace role. Use Department Admin membership instead.");
+  if (role === "super_admin" && !canAssignRoles(actor.role)) {
+    throw forbidden("Only the Super Admin can create other Super Admins.", "admin_only");
+  }
   return tx(async (c) => {
     if (data.email) {
       const dupe = await maybeOne(c, `select 1 from members where workspace_id=$1 and email=$2`, [actor.workspaceId, data.email]);

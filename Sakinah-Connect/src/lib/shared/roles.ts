@@ -40,7 +40,7 @@ export function isProtectedAdmin(role: Role | string, isProtected?: boolean): bo
 }
 
 /** Roles a Super Admin may assign to others (workspace account role only). */
-export const ASSIGNABLE_ROLES = ["employee"] as const;
+export const ASSIGNABLE_ROLES = ["employee", "manager", "super_admin"] as const;
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 
 export function homePathForRole(role: Role | string): string {

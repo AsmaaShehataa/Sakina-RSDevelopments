@@ -112,10 +112,10 @@ export const CHECK_STATUSES = ["not_run", "passed", "failed", "not_applicable"] 
 export type CheckStatus = (typeof CHECK_STATUSES)[number];
 export const ENVIRONMENTS = ["local", "test", "production"] as const;
 
-/** Workspace account roles only. Scoped authority lives in membership tables. */
-export const ROLES = ["super_admin", "employee"] as const;
+/** Workspace account roles. Scoped authority also lives in membership tables. */
+export const ROLES = ["super_admin", "manager", "employee"] as const;
 export type Role = (typeof ROLES)[number];
-/** Legacy role retained in DB check during transition — never grants authority. */
+/** @deprecated Prefer ROLES — manager is assignable again. */
 export const LEGACY_ROLES = ["manager"] as const;
 
 export const MEMBER_STATES = ["pending", "active", "inactive"] as const;

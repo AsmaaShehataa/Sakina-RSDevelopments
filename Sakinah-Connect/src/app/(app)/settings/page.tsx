@@ -107,7 +107,7 @@ function MembersTab() {
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"manager" | "employee">("employee");
+  const [role, setRole] = useState<"employee" | "manager" | "super_admin">("employee");
   const [busy, setBusy] = useState(false);
   const [linkUrl, setLinkUrl] = useState<string | null>(null);
   const tz = session?.workspace.timezone ?? "Africa/Cairo";
@@ -117,7 +117,11 @@ function MembersTab() {
     e.preventDefault();
     setBusy(true);
     try {
-      await post("/members", { display_name: name.trim(), email: email.trim() || null, role: isOwner ? role : "employee" }, newKey());
+      await post(
+        "/members",
+        { display_name: name.trim(), email: email.trim() || null, role: isOwner ? role : "employee" },
+        newKey(),
+      );
       toast(t("settings.member_added"), "success");
       setAddOpen(false);
       setName("");
@@ -132,7 +136,7 @@ function MembersTab() {
     }
   };
 
-  const changeRole = async (m: any, next: "manager" | "employee") => {
+  const changeRole = async (m: any, next: "employee" | "manager" | "super_admin") => {
     try {
       await patch(`/members/${m.id}`, { expected_version: m.version, role: next });
       toast(t("settings.role_updated"), "success");
@@ -191,17 +195,18 @@ function MembersTab() {
               <div className="muted tiny">{m.email || t("settings.no_email")}</div>
               {m.last_login_at && <div className="muted tiny">{t("settings.last_login")}: {fmtTime(m.last_login_at, lang, tz)}</div>}
             </div>
-            {!m.is_protected && m.role !== "super_admin" && isAdmin && (
+            {!m.is_protected && isAdmin && (
               <div className="row gap8">
                 {isOwner && (
                   <select
                     style={{ width: "auto" }}
                     value={m.role}
                     aria-label={t("settings.change_role")}
-                    onChange={(e) => changeRole(m, e.target.value as "manager" | "employee")}
+                    onChange={(e) => changeRole(m, e.target.value as "employee" | "manager" | "super_admin")}
                   >
-                    <option value="manager">{t("role.manager")}</option>
                     <option value="employee">{t("role.employee")}</option>
+                    <option value="manager">{t("role.manager")}</option>
+                    <option value="super_admin">{t("role.super_admin")}</option>
                   </select>
                 )}
                 {m.state === "pending" && (
@@ -247,9 +252,10 @@ function MembersTab() {
           </Field>
           {isOwner && (
             <Field label={t("settings.role")} required>
-              <select value={role} onChange={(e) => setRole(e.target.value as "manager" | "employee")}>
+              <select value={role} onChange={(e) => setRole(e.target.value as "employee" | "manager" | "super_admin")}>
                 <option value="employee">{t("role.employee")}</option>
                 <option value="manager">{t("role.manager")}</option>
+                <option value="super_admin">{t("role.super_admin")}</option>
               </select>
             </Field>
           )}
