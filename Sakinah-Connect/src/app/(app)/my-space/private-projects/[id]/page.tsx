@@ -149,7 +149,7 @@ export default function PrivateProjectDetailPage() {
         expected_version: expectedVersion,
         notes_doc: doc,
       });
-      invalidateAll();
+      // Do not invalidateAll here — refetching while focused resets TipTap into empty blocks.
       return { version: res.project.version };
     },
     [id],

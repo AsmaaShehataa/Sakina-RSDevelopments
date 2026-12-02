@@ -347,6 +347,9 @@ export function BlockNotesEditor({
       QuietBlockquote,
       Placeholder.configure({
         placeholder: placeholder ?? t("task.notes.placeholder"),
+        showOnlyWhenEditable: true,
+        showOnlyCurrent: true,
+        includeChildren: false,
       }),
       TaskList,
       TaskItem.configure({ nested: true }),
@@ -434,13 +437,12 @@ export function BlockNotesEditor({
     editor.setEditable(canEdit);
   }, [editor, canEdit]);
 
+  // Props hydrate once via useEditor({ content }). Remount on note change with key={id}.
+  // Do NOT setContent from prop updates — parent list refresh used to push a stale /
+  // empty notes_doc back in and wipe or jump the caret into a new block.
   useEffect(() => {
-    if (!editor) return;
-    const next = doc && doc.type === "doc" ? doc : EMPTY_NOTES_DOC;
-    if (JSON.stringify(editor.getJSON()) === JSON.stringify(next)) return;
-    if (editor.isFocused && saveState === "saving") return;
-    editor.commands.setContent(next, { emitUpdate: false });
-  }, [editor, doc, version]); // eslint-disable-line react-hooks/exhaustive-deps
+    versionRef.current = Math.max(versionRef.current, version);
+  }, [version]);
 
   return (
     <div className={`tn-root${className ? ` ${className}` : ""}`}>

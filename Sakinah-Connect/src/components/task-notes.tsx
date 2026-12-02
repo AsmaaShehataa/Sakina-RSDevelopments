@@ -33,8 +33,9 @@ export function NotesTab({
         }),
       );
       if (!res) return { version: expectedVersion };
-      onSaved();
       const nextVersion = res.task?.version ?? res.version ?? expectedVersion + 1;
+      // Defer parent refresh so TipTap is not reset mid-keystroke by invalidateAll.
+      queueMicrotask(() => onSaved());
       return { version: nextVersion };
     },
     [onSaved, t, taskId, withReopen],
