@@ -31,6 +31,7 @@ import * as whiteboards from "./services/whiteboards";
 import * as workspaceWhiteboards from "./services/workspace-whiteboards";
 import * as mySpace from "./services/my-space";
 import * as planner from "./services/planner";
+import * as teamSpace from "./services/team-space";
 import { isPreviewable, LIMITS } from "../shared/constants";
 import fs from "node:fs";
 
@@ -516,3 +517,12 @@ route("PATCH", "/planner/events/:id", async ({ actor, params, json }) =>
   planner.updatePlannerEvent(actor, params.id, await json()),
 );
 route("DELETE", "/planner/events/:id", async ({ actor, params }) => planner.deletePlannerEvent(actor, params.id));
+
+// ------------------------------------------------------------------ team space
+route("GET", "/team-space", async ({ actor, query }) =>
+  teamSpace.getOverview(actor, { sprint_id: query.get("sprint_id") ?? undefined, scope: query.get("scope") ?? undefined }),
+);
+route("GET", "/team-space/teams", async ({ actor }) => teamSpace.listTeams(actor));
+route("POST", "/team-space/teams", async ({ actor, json }) => teamSpace.createTeam(actor, await json()), { idempotent: true });
+route("PATCH", "/team-space/teams/:id", async ({ actor, params, json }) => teamSpace.updateTeam(actor, params.id, await json()));
+route("PUT", "/team-space/teams/:id/members", async ({ actor, params, json }) => teamSpace.setTeamMembers(actor, params.id, await json()));

@@ -2,9 +2,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { en } from "./dict/en";
 import { ar } from "./dict/ar";
+import { teamSpaceAr, teamSpaceEn } from "./dict/team-space";
 
 export type Lang = "en" | "ar";
-const dicts: Record<Lang, Record<string, string>> = { en, ar };
+const dicts: Record<Lang, Record<string, string>> = { en: { ...en, ...teamSpaceEn }, ar: { ...ar, ...teamSpaceAr } };
 
 type I18n = { lang: Lang; dir: "ltr" | "rtl"; t: (key: string, vars?: Record<string, string | number>) => string; setLang: (l: Lang) => void };
 const Ctx = createContext<I18n>({ lang: "en", dir: "ltr", t: (k) => k, setLang: () => {} });
