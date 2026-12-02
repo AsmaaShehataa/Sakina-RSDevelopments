@@ -1,0 +1,531 @@
+{
+  "name": "Sakinah Morning Sweep",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 10-22 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        -16
+      ],
+      "id": "e94edd91-edd0-4ce1-a577-45aed0c99441",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Agent ID",
+              "lookupValue": "0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        -16
+      ],
+      "id": "b025c160-5a1d-4abd-8d16-88bf20c0099f",
+      "name": "Get Chatwoot Database",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 1. GATHER AND DEDUPLICATE ALL DATA \n// (Protects against n8n item multiplication)\n// ==========================================\n\n// A. Unassigned Overnight Leads ONLY\nconst rawLeads = $(\"Get Chatwoot Database\").all().map(item => item.json);\nconst allLeads = rawLeads.filter(lead => {\n    const agentId = String(lead[\"Agent ID\"] || \"\").trim();\n    // Keeps only leads that have no agent or an ID of 0\n    return agentId === \"\" || agentId === \"0\";\n});\nif (allLeads.length === 0) return { chatwootAssignments: [], googleSheetUpdates: [] };\n\n// B. Online Agents (Flattened & Deduplicated)\nlet allAgents = [];\n$(\"Check Agents\").all().forEach(item => {\n    let data = item.json;\n    // Smart extraction: handles both arrays AND individual n8n items\n    if (data.payload && Array.isArray(data.payload)) allAgents.push(...data.payload);\n    else if (data.data && Array.isArray(data.data)) allAgents.push(...data.data);\n    else if (Array.isArray(data)) allAgents.push(...data);\n    else allAgents.push(data); \n});\n\n// Crush duplicates\nconst uniqueAgentsMap = new Map();\nallAgents.forEach(a => {\n    if (a.availability_status === 'online' && a.role !== 'administrator') {\n        uniqueAgentsMap.set(a.id, a);\n    }\n});\nconst onlineAgents = Array.from(uniqueAgentsMap.values());\nif (onlineAgents.length === 0) return { chatwootAssignments: [], googleSheetUpdates: [] };\n\n// C. Live Open Conversations (Flattened & Deduplicated)\nlet allOpenChats = [];\n$(\"Check Open Load\").all().forEach(item => {\n    let data = item.json;\n    if (data.data?.payload && Array.isArray(data.data.payload)) allOpenChats.push(...data.data.payload);\n    else if (data.payload && Array.isArray(data.payload)) allOpenChats.push(...data.payload);\n    else if (Array.isArray(data)) allOpenChats.push(...data);\n    else allOpenChats.push(data);\n});\n\n// Crush duplicates\nconst uniqueChatsMap = new Map();\nallOpenChats.forEach(c => uniqueChatsMap.set(c.id, c));\nconst uniqueOpenChats = Array.from(uniqueChatsMap.values());\n\n// D. Historical Sweep Data\nconst sheetLogs = $(\"Get Sheet History\").all().map(item => item.json);\n\n\n// ==========================================\n// 2. BUILD THE SCOREBOARD & HISTORY\n// ==========================================\n\nlet agentStats = onlineAgents.map(agent => {\n    // 1. Calculate CURRENT active capacity safely using the deduplicated chat list\n    let currentLoad = uniqueOpenChats.filter(c => String(c.meta?.assignee?.id) === String(agent.id)).length;\n\n    // 2. Find their historical Sweep timestamp in Column H\n    const sweepEntries = sheetLogs.filter(log => \n        String(log[\"Agent ID\"]) === String(agent.id) && \n        log[\"morning sweep (assigned at)\"]\n    );\n    \n    const lastEntry = sweepEntries[sweepEntries.length - 1]; // Get the most recent\n    \n    let lastSweepTime = 0; \n    if (lastEntry && lastEntry[\"morning sweep (assigned at)\"]) {\n         const dateStr = lastEntry[\"morning sweep (assigned at)\"];\n         try {\n             const [datePart, timePart] = dateStr.split(', ');\n             if(datePart && timePart) {\n                 const [day, month, year] = datePart.split('/');\n                 lastSweepTime = new Date(`${year}-${month}-${day}T${timePart.trim()}`).getTime();\n             } else {\n                 lastSweepTime = new Date(dateStr).getTime();\n             }\n         } catch(e) {}\n         if (isNaN(lastSweepTime)) lastSweepTime = 0;\n    }\n\n    return {\n        id: agent.id,\n        name: agent.name,\n        currentLoad: currentLoad,\n        lastSweepTime: lastSweepTime,\n        givenThisSweep: 0 // Trickle counter\n    };\n});\n\n\n// ==========================================\n// 3. THE DEALER LOOP\n// ==========================================\n\nconst assignedLeads = [];\nconst sheetUpdates = [];\nconst currentCairoTime = new Date().toLocaleString(\"en-GB\", { timeZone: \"Africa/Cairo\" });\nconst currentUnixTime = Date.now(); \nlet tieBreaker = 0; // Ensures distinct timestamps if leads are assigned in the exact same millisecond\n\nfor (const lead of allLeads) {\n    \n    // Sort strictly by the Morning Sweep historical tracker (Oldest time goes first)\n    agentStats.sort((a, b) => a.lastSweepTime - b.lastSweepTime);\n\n    // Find the first agent who passes BOTH the 5-chat max AND the 2-chat trickle limit\n    let availableAgent = agentStats.find(a => a.currentLoad < 5 && a.givenThisSweep < 2);\n\n    if (!availableAgent) {\n        break; // Everyone online is completely maxed out. Stop the sweep.\n    }\n\n    let safePhone = String(lead[\"Phone\"] || \"\").trim();\n    if (safePhone && !safePhone.startsWith('+')) safePhone = '+' + safePhone;\n\n    // A. Instruction for Chatwoot\n    assignedLeads.push({\n        json: {\n            row_number: lead.row_number, \n            phone: safePhone, \n            conversation_id: lead[\"Conversation ID\"] || lead.conversation_id,\n            assigned_agent_id: availableAgent.id,\n            assigned_agent_name: availableAgent.name,\n            assigned_at: currentCairoTime,           \n            morning_sweep_at: currentCairoTime       \n        }\n    });\n\n    // B. Instruction for Google Sheets Update\n    sheetUpdates.push({\n        json: {\n            row_number: lead.row_number,\n            \"Agent ID\": availableAgent.id,\n            \"Agent Name\": availableAgent.name,\n            \"timestamp (assigned at)\": currentCairoTime,\n            \"morning sweep (assigned at)\": currentCairoTime\n        }\n    });\n\n    // C. Instantly update the virtual memory for the next loop\n    availableAgent.currentLoad += 1;\n    availableAgent.givenThisSweep += 1;\n    \n    // Send them to the absolute back of the line\n    tieBreaker++;\n    availableAgent.lastSweepTime = currentUnixTime + tieBreaker; \n}\n\n// Output both arrays safely\nreturn {\n    chatwootAssignments: assignedLeads,\n    googleSheetUpdates: sheetUpdates\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        -16
+      ],
+      "id": "69ac4c4b-72f5-4022-ae5a-7fc6d67e6004",
+      "name": "Morning Dealer",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations/{{ $json.json.conversation_id }}/assignments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"assignee_id\": {{ $json.json.assigned_agent_id }}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2016,
+        -112
+      ],
+      "id": "f800ab32-6617-4ea7-8a9d-f2cefea049bf",
+      "name": "Assign to agent",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Agent Name": "={{ $json.json[\"Agent Name\"] }}",
+            "Agent ID": "={{ $json.json[\"Agent ID\"] }}",
+            "row_number": "={{ $json.json.row_number }}",
+            "morning sweep (assigned at)": "={{ $json.json[\"morning sweep (assigned at)\"] }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Lead Name",
+              "displayName": "Lead Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Timestamp (created conversation)",
+              "displayName": "Timestamp (created conversation)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Agent Name",
+              "displayName": "Agent Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Agent ID",
+              "displayName": "Agent ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp (assigned at)",
+              "displayName": "timestamp (assigned at)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Conversation ID",
+              "displayName": "Conversation ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "morning sweep (assigned at)",
+              "displayName": "morning sweep (assigned at)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2016,
+        80
+      ],
+      "id": "e7de883a-faae-486f-8c53-d6bbe5ff6a85",
+      "name": "Update row in sheet",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1344,
+        -16
+      ],
+      "id": "70276903-30fe-4fb9-98a0-4d7ad44329b3",
+      "name": "Get Sheet History",
+      "executeOnce": true,
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations?status=open",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1120,
+        -16
+      ],
+      "id": "1288d226-bc63-429f-b15b-9f7bfe42d0ca",
+      "name": "Check Open Load",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "chatwootAssignments",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        -112
+      ],
+      "id": "3ca1bfd9-8b78-44ae-8105-57a71a974420",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "googleSheetUpdates",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        80
+      ],
+      "id": "5ab3fa90-e4b3-45dd-ac5d-a747ce3546df",
+      "name": "Split Out1"
+    },
+    {
+      "parameters": {
+        "url": "https://chatwoot.sakinahegypt.com/api/v1/accounts/1/agents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        448,
+        -16
+      ],
+      "id": "dd748e49-a4e3-4ab7-8d01-bb3fdebdf4cc",
+      "name": "Fetch Raw Agents",
+      "executeOnce": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=772967137#gid=772967137",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 772967137,
+          "mode": "list",
+          "cachedResultName": "Agent Status",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=772967137"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        -16
+      ],
+      "id": "6ba8711e-7a09-4cb3-aa46-30ed98d56443",
+      "name": "Get Agent Status",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Grab ALL raw data items from the HTTP node\n// We use .all() and .map() to re-combine n8n's split items back into a single array\nconst rawAgents = $(\"Fetch Raw Agents\").all().map(item => item.json);\n\n// Clean up the array (just in case Chatwoot nested it inside a payload/data wrapper)\nlet agentsArray = [];\nif (rawAgents.length === 1 && rawAgents[0].payload) {\n    agentsArray = rawAgents[0].payload;\n} else if (rawAgents.length === 1 && rawAgents[0].data) {\n    agentsArray = rawAgents[0].data;\n} else {\n    agentsArray = rawAgents; \n}\n\n// 2. Grab the blocklist from your Google Sheet\nconst statusLogs = $(\"Get Agent Status\").all().map(item => item.json);\n\n// Create a list of allowed Agent IDs (handling both booleans and text)\nconst allowedIds = statusLogs\n    .filter(row => row[\"Receive Leads\"] === true || String(row[\"Receive Leads\"]).trim().toUpperCase() === \"TRUE\")\n    .map(row => String(row[\"Agent ID\"]));\n\n// 3. Filter the agents: Keep only those whose ID is checked in the sheet\nconst filteredAgents = agentsArray.filter(agent => allowedIds.includes(String(agent.id)));\n\n// 4. Return the filtered array. \n// n8n will automatically turn this array back into multiple items, exactly mimicking the original HTTP node!\nreturn filteredAgents;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -16
+      ],
+      "id": "32a5c665-e1ee-4dfc-ad70-b4967d853efb",
+      "name": "Check Agents"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Chatwoot Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Chatwoot Database": {
+      "main": [
+        [
+          {
+            "node": "Fetch Raw Agents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Morning Dealer": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Out1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assign to agent": {
+      "main": [
+        []
+      ]
+    },
+    "Get Sheet History": {
+      "main": [
+        [
+          {
+            "node": "Morning Dealer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Open Load": {
+      "main": [
+        [
+          {
+            "node": "Get Sheet History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Assign to agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out1": {
+      "main": [
+        [
+          {
+            "node": "Update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Raw Agents": {
+      "main": [
+        [
+          {
+            "node": "Get Agent Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Agent Status": {
+      "main": [
+        [
+          {
+            "node": "Check Agents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Agents": {
+      "main": [
+        [
+          {
+            "node": "Check Open Load",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "194f1503-f0a0-4831-a638-7eec25ce9189",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "XeJBDslGJrR9rGel",
+  "tags": []
+}

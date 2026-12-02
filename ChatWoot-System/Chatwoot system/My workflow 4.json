@@ -1,0 +1,1027 @@
+{
+  "name": "My workflow 4",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sakinah-lead-sync",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        112
+      ],
+      "id": "f862e4b3-5439-402a-a549-5952cdf750c5",
+      "name": "Whatsapp lead sync",
+      "webhookId": "0d45483d-fd05-49ce-8d0c-c713cef02053",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/oauth/token",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "password"
+            },
+            {
+              "name": "client_id",
+              "value": "2"
+            },
+            {
+              "name": "client_secret",
+              "value": "uDwILiJrCa689YTM11XYSjeINGN3utbhqeq9Skt2"
+            },
+            {
+              "name": "username",
+              "value": "omar.rateb@sakinahegypt.com"
+            },
+            {
+              "name": "password",
+              "value": "0m@rh@teM1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Get CRM Token8",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        2464,
+        112
+      ],
+      "id": "2361e5fc-2540-4cfd-a992-b5800d0de313"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/api/v1/lead_generation/web_form_routings/storeLead",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            },
+            {
+              "name": "authorization",
+              "value": "={{('Bearer ' + $node[\"Get CRM Token8\"].json[\"access_token\"]).replace(/\\r?\\n|\\r/g, '').trim()}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"full_name\": \"{{ $('Filter New Whatsapp conversations').first().json.full_name }}\",\n  \"description\": \"{{ $('Filter New Whatsapp conversations').first().json.description }}\",\n  \"phones\": [\n    {\n      \"phone\": \"{{ $('Filter New Whatsapp conversations').first().json.phone_number }}\",\n      \"country_code\": \"{{ $('Filter New Whatsapp conversations').first().json.phone_country_iso }}\"\n    }\n  ],\n  \"form_id\": \"CHATWOOT_WA_INQUIRY\"\n}",
+        "options": {}
+      },
+      "name": "Store Lead in 8x8",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        2688,
+        112
+      ],
+      "id": "27aa1628-7ec4-413c-ac14-187ff39b4125",
+      "executeOnce": false,
+      "alwaysOutputData": false,
+      "retryOnFail": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Filter new leads and normalize phone + country detection\n * Updated for Arabic Headers (E143 Campaign) + Email Fix\n */\n\nconst countryCallingCodeMap = {\n  // --- MENA & Current List (Kept) ---\n  '20':  { iso2: 'EG', name: 'Egypt' },\n  '212': { iso2: 'MA', name: 'Morocco' },\n  '213': { iso2: 'DZ', name: 'Algeria' },\n  '216': { iso2: 'TN', name: 'Tunisia' },\n  '218': { iso2: 'LY', name: 'Libya' },\n  '249': { iso2: 'SD', name: 'Sudan' },\n  '965': { iso2: 'KW', name: 'Kuwait' },\n  '966': { iso2: 'SA', name: 'Saudi Arabia' },\n  '967': { iso2: 'YE', name: 'Yemen' },\n  '968': { iso2: 'OM', name: 'Oman' },\n  '971': { iso2: 'AE', name: 'UAE' },\n  '964': { iso2: 'IQ', name: 'Iraq' },\n  '962': { iso2: 'JO', name: 'Jordan' },\n  '963': { iso2: 'SY', name: 'Syria' },\n  '974': { iso2: 'QA', name: 'Qatar' },\n  '973': { iso2: 'BH', name: 'Bahrain' },\n  '961': { iso2: 'LB', name: 'Lebanon' },\n  '970': { iso2: 'PS', name: 'Palestine' },\n  '972': { iso2: 'IL', name: 'Israel' },\n  '90':  { iso2: 'TR', name: 'Turkey' },\n  '98':  { iso2: 'IR', name: 'Iran' },\n\n  // --- North America (NANP) ---\n  '1':   { iso2: 'US', name: 'USA/Canada' }, \n  // Note: Most Caribbean nations use +1xxx. If you need specific islands (e.g. Jamaica +1876), add them here as 4-digit keys.\n\n  // --- Africa (Rest of) ---\n  '27':  { iso2: 'ZA', name: 'South Africa' },\n  '234': { iso2: 'NG', name: 'Nigeria' },\n  '254': { iso2: 'KE', name: 'Kenya' },\n  '251': { iso2: 'ET', name: 'Ethiopia' },\n  '233': { iso2: 'GH', name: 'Ghana' },\n  '225': { iso2: 'CI', name: 'Ivory Coast' },\n  '256': { iso2: 'UG', name: 'Uganda' },\n  '255': { iso2: 'TZ', name: 'Tanzania' },\n  '221': { iso2: 'SN', name: 'Senegal' },\n  '237': { iso2: 'CM', name: 'Cameroon' },\n  '260': { iso2: 'ZM', name: 'Zambia' },\n  '263': { iso2: 'ZW', name: 'Zimbabwe' },\n  '261': { iso2: 'MG', name: 'Madagascar' },\n  '244': { iso2: 'AO', name: 'Angola' },\n  '230': { iso2: 'MU', name: 'Mauritius' },\n  '241': { iso2: 'GA', name: 'Gabon' },\n  '220': { iso2: 'GM', name: 'Gambia' },\n  '222': { iso2: 'MR', name: 'Mauritania' },\n  '223': { iso2: 'ML', name: 'Mali' },\n  '224': { iso2: 'GN', name: 'Guinea' },\n  '226': { iso2: 'BF', name: 'Burkina Faso' },\n  '227': { iso2: 'NE', name: 'Niger' },\n  '228': { iso2: 'TG', name: 'Togo' },\n  '229': { iso2: 'BJ', name: 'Benin' },\n  '231': { iso2: 'LR', name: 'Liberia' },\n  '232': { iso2: 'SL', name: 'Sierra Leone' },\n  '235': { iso2: 'TD', name: 'Chad' },\n  '236': { iso2: 'CF', name: 'Central African Republic' },\n  '238': { iso2: 'CV', name: 'Cape Verde' },\n  '239': { iso2: 'ST', name: 'Sao Tome & Principe' },\n  '240': { iso2: 'GQ', name: 'Equatorial Guinea' },\n  '242': { iso2: 'CG', name: 'Congo - Brazzaville' },\n  '243': { iso2: 'CD', name: 'Congo - Kinshasa' },\n  '245': { iso2: 'GW', name: 'Guinea-Bissau' },\n  '246': { iso2: 'IO', name: 'British Indian Ocean Territory' },\n  '248': { iso2: 'SC', name: 'Seychelles' },\n  '250': { iso2: 'RW', name: 'Rwanda' },\n  '252': { iso2: 'SO', name: 'Somalia' },\n  '253': { iso2: 'DJ', name: 'Djibouti' },\n  '257': { iso2: 'BI', name: 'Burundi' },\n  '258': { iso2: 'MZ', name: 'Mozambique' },\n  '262': { iso2: 'RE', name: 'Reunion / Mayotte' },\n  '264': { iso2: 'NA', name: 'Namibia' },\n  '265': { iso2: 'MW', name: 'Malawi' },\n  '266': { iso2: 'LS', name: 'Lesotho' },\n  '267': { iso2: 'BW', name: 'Botswana' },\n  '268': { iso2: 'SZ', name: 'Eswatini' },\n  '269': { iso2: 'KM', name: 'Comoros' },\n  '290': { iso2: 'SH', name: 'Saint Helena' },\n  '291': { iso2: 'ER', name: 'Eritrea' },\n  '297': { iso2: 'AW', name: 'Aruba' },\n  '298': { iso2: 'FO', name: 'Faroe Islands' },\n  '299': { iso2: 'GL', name: 'Greenland' },\n\n  // --- Europe ---\n  '44':  { iso2: 'GB', name: 'United Kingdom' },\n  '33':  { iso2: 'FR', name: 'France' },\n  '49':  { iso2: 'DE', name: 'Germany' },\n  '39':  { iso2: 'IT', name: 'Italy' },\n  '34':  { iso2: 'ES', name: 'Spain' },\n  '30':  { iso2: 'GR', name: 'Greece' },\n  '31':  { iso2: 'NL', name: 'Netherlands' },\n  '32':  { iso2: 'BE', name: 'Belgium' },\n  '36':  { iso2: 'HU', name: 'Hungary' },\n  '40':  { iso2: 'RO', name: 'Romania' },\n  '41':  { iso2: 'CH', name: 'Switzerland' },\n  '43':  { iso2: 'AT', name: 'Austria' },\n  '45':  { iso2: 'DK', name: 'Denmark' },\n  '46':  { iso2: 'SE', name: 'Sweden' },\n  '47':  { iso2: 'NO', name: 'Norway' },\n  '48':  { iso2: 'PL', name: 'Poland' },\n  '350': { iso2: 'GI', name: 'Gibraltar' },\n  '351': { iso2: 'PT', name: 'Portugal' },\n  '352': { iso2: 'LU', name: 'Luxembourg' },\n  '353': { iso2: 'IE', name: 'Ireland' },\n  '354': { iso2: 'IS', name: 'Iceland' },\n  '355': { iso2: 'AL', name: 'Albania' },\n  '356': { iso2: 'MT', name: 'Malta' },\n  '357': { iso2: 'CY', name: 'Cyprus' },\n  '358': { iso2: 'FI', name: 'Finland' },\n  '359': { iso2: 'BG', name: 'Bulgaria' },\n  '370': { iso2: 'LT', name: 'Lithuania' },\n  '371': { iso2: 'LV', name: 'Latvia' },\n  '372': { iso2: 'EE', name: 'Estonia' },\n  '373': { iso2: 'MD', name: 'Moldova' },\n  '374': { iso2: 'AM', name: 'Armenia' },\n  '375': { iso2: 'BY', name: 'Belarus' },\n  '376': { iso2: 'AD', name: 'Andorra' },\n  '377': { iso2: 'MC', name: 'Monaco' },\n  '378': { iso2: 'SM', name: 'San Marino' },\n  '379': { iso2: 'VA', name: 'Vatican City' },\n  '380': { iso2: 'UA', name: 'Ukraine' },\n  '381': { iso2: 'RS', name: 'Serbia' },\n  '382': { iso2: 'ME', name: 'Montenegro' },\n  '383': { iso2: 'XK', name: 'Kosovo' },\n  '385': { iso2: 'HR', name: 'Croatia' },\n  '386': { iso2: 'SI', name: 'Slovenia' },\n  '387': { iso2: 'BA', name: 'Bosnia & Herzegovina' },\n  '389': { iso2: 'MK', name: 'North Macedonia' },\n  '420': { iso2: 'CZ', name: 'Czech Republic' },\n  '421': { iso2: 'SK', name: 'Slovakia' },\n  '423': { iso2: 'LI', name: 'Liechtenstein' },\n\n  // --- Americas (Central & South) ---\n  '52':  { iso2: 'MX', name: 'Mexico' },\n  '55':  { iso2: 'BR', name: 'Brazil' },\n  '54':  { iso2: 'AR', name: 'Argentina' },\n  '57':  { iso2: 'CO', name: 'Colombia' },\n  '56':  { iso2: 'CL', name: 'Chile' },\n  '51':  { iso2: 'PE', name: 'Peru' },\n  '58':  { iso2: 'VE', name: 'Venezuela' },\n  '53':  { iso2: 'CU', name: 'Cuba' },\n  '591': { iso2: 'BO', name: 'Bolivia' },\n  '592': { iso2: 'GY', name: 'Guyana' },\n  '593': { iso2: 'EC', name: 'Ecuador' },\n  '595': { iso2: 'PY', name: 'Paraguay' },\n  '597': { iso2: 'SR', name: 'Suriname' },\n  '598': { iso2: 'UY', name: 'Uruguay' },\n  '500': { iso2: 'FK', name: 'Falkland Islands' },\n  '501': { iso2: 'BZ', name: 'Belize' },\n  '502': { iso2: 'GT', name: 'Guatemala' },\n  '503': { iso2: 'SV', name: 'El Salvador' },\n  '504': { iso2: 'HN', name: 'Honduras' },\n  '505': { iso2: 'NI', name: 'Nicaragua' },\n  '506': { iso2: 'CR', name: 'Costa Rica' },\n  '507': { iso2: 'PA', name: 'Panama' },\n  '508': { iso2: 'PM', name: 'Saint Pierre & Miquelon' },\n  '509': { iso2: 'HT', name: 'Haiti' },\n\n  // --- Asia Pacific & Oceania ---\n  '61':  { iso2: 'AU', name: 'Australia' },\n  '64':  { iso2: 'NZ', name: 'New Zealand' },\n  '62':  { iso2: 'ID', name: 'Indonesia' },\n  '60':  { iso2: 'MY', name: 'Malaysia' },\n  '65':  { iso2: 'SG', name: 'Singapore' },\n  '66':  { iso2: 'TH', name: 'Thailand' },\n  '63':  { iso2: 'PH', name: 'Philippines' },\n  '81':  { iso2: 'JP', name: 'Japan' },\n  '82':  { iso2: 'KR', name: 'South Korea' },\n  '86':  { iso2: 'CN', name: 'China' },\n  '84':  { iso2: 'VN', name: 'Vietnam' },\n  '886': { iso2: 'TW', name: 'Taiwan' },\n  '852': { iso2: 'HK', name: 'Hong Kong' },\n  '853': { iso2: 'MO', name: 'Macau' },\n  '855': { iso2: 'KH', name: 'Cambodia' },\n  '856': { iso2: 'LA', name: 'Laos' },\n  '880': { iso2: 'BD', name: 'Bangladesh' },\n  '91':  { iso2: 'IN', name: 'India' },\n  '92':  { iso2: 'PK', name: 'Pakistan' },\n  '93':  { iso2: 'AF', name: 'Afghanistan' },\n  '94':  { iso2: 'LK', name: 'Sri Lanka' },\n  '95':  { iso2: 'MM', name: 'Myanmar' },\n  '960': { iso2: 'MV', name: 'Maldives' },\n  '975': { iso2: 'BT', name: 'Bhutan' },\n  '976': { iso2: 'MN', name: 'Mongolia' },\n  '977': { iso2: 'NP', name: 'Nepal' },\n  '992': { iso2: 'TJ', name: 'Tajikistan' },\n  '993': { iso2: 'TM', name: 'Turkmenistan' },\n  '994': { iso2: 'AZ', name: 'Azerbaijan' },\n  '995': { iso2: 'GE', name: 'Georgia' },\n  '996': { iso2: 'KG', name: 'Kyrgyzstan' },\n  '998': { iso2: 'UZ', name: 'Uzbekistan' },\n  \n  // --- Russia / Kazakhstan ---\n  '7':   { iso2: 'RU', name: 'Russia/Kazakhstan' },\n\n  // --- Oceania Small Islands ---\n  '670': { iso2: 'TL', name: 'Timor-Leste' },\n  '673': { iso2: 'BN', name: 'Brunei' },\n  '674': { iso2: 'NR', name: 'Nauru' },\n  '675': { iso2: 'PG', name: 'Papua New Guinea' },\n  '676': { iso2: 'TO', name: 'Tonga' },\n  '677': { iso2: 'SB', name: 'Solomon Islands' },\n  '678': { iso2: 'VU', name: 'Vanuatu' },\n  '679': { iso2: 'FJ', name: 'Fiji' },\n  '680': { iso2: 'PW', name: 'Palau' },\n  '681': { iso2: 'WF', name: 'Wallis & Futuna' },\n  '682': { iso2: 'CK', name: 'Cook Islands' },\n  '683': { iso2: 'NU', name: 'Niue' },\n  '685': { iso2: 'WS', name: 'Samoa' },\n  '686': { iso2: 'KI', name: 'Kiribati' },\n  '687': { iso2: 'NC', name: 'New Caledonia' },\n  '688': { iso2: 'TV', name: 'Tuvalu' },\n  '689': { iso2: 'PF', name: 'French Polynesia' },\n  '690': { iso2: 'TK', name: 'Tokelau' },\n  '691': { iso2: 'FM', name: 'Micronesia' },\n  '692': { iso2: 'MH', name: 'Marshall Islands' },\n};\n\nfunction normalizePhone(raw) {\n  if (raw == null) return '';\n  let s = String(raw).trim();\n  if (s.startsWith('00')) s = '+' + s.slice(2);\n  s = s.replace(/[^\\d+]/g, '');\n  if (!s.startsWith('+') && s.length > 0) s = '+' + s;\n  return s;\n}\n\nfunction detectCountryFromPhone(normalizedPhone) {\n  if (!normalizedPhone || !normalizedPhone.startsWith('+')) return null;\n  const digits = normalizedPhone.slice(1);\n  const codes = Object.keys(countryCallingCodeMap).sort((a, b) => b.length - a.length);\n  for (const code of codes) {\n    if (digits.startsWith(code)) {\n      const info = countryCallingCodeMap[code];\n      return { callingCode: code, iso2: info.iso2, name: info.name };\n    }\n  }\n  return null;\n}\n\nconst newItems = [];\nconst items = $input.all(); \n\nfor (const item of items) {\n  const body = item.json.body || {};\n  const event = body.event;\n// NEW: Stop Infinite Loops. Only process brand new conversations, ignore agent assignments!\n  if (event !== 'conversation_created') continue;\n  // 1. Identify the Sender (Chatwoot places this in body.meta.sender)\n  const sender = body.meta?.sender || (body.messages && body.messages[0]?.sender) || {};\n  \n  const fullName = (sender.name || \"WhatsApp Lead\").trim();\n  const rawPhone = (sender.phone_number || \"\").trim();\n\n  // 2. Skip if no phone data exists\n  if (!rawPhone) continue; \n\n  // 3. Normalize & Detect\n  const normalizedPhone = normalizePhone(rawPhone);\n  const country = detectCountryFromPhone(normalizedPhone);\n  const phone_country_iso = country ? country.iso2 : 'EG'; \n\n  // 4. Build output for next nodes\n  newItems.push({\n    json: {\n      full_name: fullName,\n      phone_number: normalizedPhone,\n      phone_country_iso: phone_country_iso,\n      description: `WhatsApp Inquiry - Event: ${event}`,\n      chatwoot_event: event,\n      chatwoot_conversation_id: body.id\n    },\n  });\n}\n\nreturn newItems;"
+      },
+      "name": "Filter New Whatsapp conversations",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        112
+      ],
+      "id": "a7757c38-59f0-4a39-acc6-4cbcae2a13e5"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8906c6b2-3071-4b26-9db4-2f740651dfb4",
+              "leftValue": "={{\n  (() => {\n    // 1. Time Check (Strictly aligned with SAKINAH Working Hours)\n    const cairoStr = new Date().toLocaleString(\"en-US\", {timeZone: \"Africa/Cairo\"});\n    const cairoTime = new Date(cairoStr);\n    const hour = cairoTime.getHours();\n    const day = cairoTime.getDay();\n    const isWorkingHours = (day === 5) ? (hour >= 14 && hour < 22) : (hour >= 10 && hour < 22);\n\n    if (!isWorkingHours) return false;\n\n    // 2. Safely Parse Agents (Prevents the Ghost Agent Crash)\n    let agentsData = $(\"Check Agents\").all().map(item => item.json);\n    \n    // If Chatwoot nested the data inside a 'payload' object, flatten it\n    if (agentsData.length === 1 && agentsData[0].payload) {\n        agentsData = agentsData[0].payload;\n    }\n\n    // Explicitly filter for agents whose status is 'online'\n    const onlineAgents = agentsData.filter(a => a.availability_status === 'online');\n    \n    // THE CRITICAL GUARD CLAUSE: If absolutely no one is online, HARD STOP. Return false.\n    if (onlineAgents.length === 0) return false;\n\n    // 3. Parse Open Load from Chatwoot\n    let openChats = $(\"Check Open Load\").first()?.json?.data?.payload || [];\n    const currentTimeSeconds = Math.floor(Date.now() / 1000);\n\n    // 4. Check if at least ONE online agent has capacity\n    return onlineAgents.some(agent => {\n      // Enforces the limit: Maximum of 5 open leads that have had ACTIVITY in the last 60 minutes\n      const activeLoad = openChats.filter(c => {\n         const isAssigned = c.meta?.assignee?.id === agent.id;\n         const activeWithinLastHour = (currentTimeSeconds - c.last_activity_at) < 3600;\n         return isAssigned && activeWithinLastHour;\n      }).length;\n\n      return activeLoad < 5;\n    });\n  })()\n}}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        112
+      ],
+      "id": "33ebdf43-cbff-4a2f-91a5-34aac2be75ca",
+      "name": "Is anyone Home?",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations/{{ $node[\"Filter New Whatsapp conversations\"].json[\"chatwoot_conversation_id\"] }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"content\": \"أهلاً بيك في سكينة للتطوير العقاري ✨\\nرسالتك وصلتنا بره مواعيد العمل الرسمية، بس اهتمامنا بيك مابينتهيش. فريق المبيعات هيتواصل معاك في أقرب وقت.\\nفي الوقت الحالي، تقدر تتفرج على الجولة التفاعلية لمشروع \\\"ليورا ريزيدنس\\\":\\nhttps://sakinah.voom.cc/\\nشكراً لاهتمامك!\",\n  \"message_type\": \"outgoing\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2240,
+        304
+      ],
+      "id": "e252a1c8-0acb-4b0d-9447-ff273c44ef36",
+      "name": "No one's Home",
+      "executeOnce": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Get the raw online agents SAFELY (Prevents the payload wrapper crash)\nlet agentsData = $(\"Check Agents\").all().map(item => item.json);\nif (agentsData.length === 1 && agentsData[0].payload) {\n    agentsData = agentsData[0].payload;\n}\nconst onlineAgents = agentsData.filter(a => a.availability_status === 'online');\n\n// 2. Fetch the current open workload\nconst MAX_CAPACITY = 5; \nconst ACTIVE_TIME_LIMIT = 3600; // 1 hour in seconds\nconst currentTimeSeconds = Math.floor(Date.now() / 1000);\n\nconst openChats = $(\"Check Open Load\").first()?.json?.data?.payload || [];\n\n// 3. Filter the list to ONLY include agents who have active room\nconst availableAgents = onlineAgents.filter(agent => {\n  const activeLoad = openChats.filter(c => {\n     const isAssigned = c.meta?.assignee?.id === agent.id;\n     const isRecentlyActive = (currentTimeSeconds - c.last_activity_at) < ACTIVE_TIME_LIMIT;\n     return isAssigned && isRecentlyActive;\n  }).length;\n  \n  return activeLoad < MAX_CAPACITY;\n});\n\n// 4. Get Sheet Logs from the Google Sheet node specifically\nconst sheetLogs = $(\"Get row(s) with lead info\").all().map(s => s.json);\n\n// 5. Define the Lead Info & Cairo Timezone once\nconst leadName = $(\"Filter New Whatsapp conversations\").first().json.full_name;\nconst leadPhone = $(\"Filter New Whatsapp conversations\").first().json.phone_number;\nconst createdAt = $(\"Filter New Whatsapp conversations\").first().json.chatwoot_conversation_id;\nconst cairoTime = new Date().toLocaleString(\"en-GB\", { timeZone: \"Africa/Cairo\" });\n\n// Safety Net\nif (availableAgents.length === 0) return { error: \"Everyone at capacity\" };\n\n// Logic for exactly 1 available agent\nif (availableAgents.length === 1) {\n  return {\n    assigned_agent_id: availableAgents[0].id,\n    assigned_agent_name: availableAgents[0].name,\n    reason: \"Solo available agent\",\n    lead_name: leadName,\n    lead_phone: leadPhone,\n    created_at: createdAt,\n    assigned_at: cairoTime\n  };\n}\n\n// --- NEW: Custom Date Parser to handle DD/MM/YYYY ---\nfunction parseDateSafe(dateStr) {\n  if (!dateStr) return 0;\n  try {\n    const [datePart, timePart] = dateStr.split(', ');\n    if (datePart && timePart) {\n      const [day, month, year] = datePart.split('/');\n      const iso = `${year}-${month}-${day}T${timePart.trim()}`;\n      const parsed = new Date(iso).getTime();\n      if (!isNaN(parsed)) return parsed;\n    }\n  } catch (e) {}\n  const fallback = new Date(dateStr).getTime();\n  return isNaN(fallback) ? 0 : fallback;\n}\n\n// 6. The Historical Round-Robin (Only among those with capacity)\nlet selectedAgent = null;\nlet oldestAssignment = Infinity;\n\nfor (const agent of availableAgents) {\n  const agentEntries = sheetLogs.filter(log => String(log[\"Agent ID\"]) === String(agent.id));\n  const lastEntry = agentEntries.pop();\n  \n  // Use the new parser here!\n  const lastTime = lastEntry ? parseDateSafe(lastEntry[\"timestamp (assigned at)\"]) : 0;\n\n  if (lastTime < oldestAssignment) {\n    oldestAssignment = lastTime;\n    selectedAgent = agent;\n  }\n}\n\n// Ultimate Failsafe (If math completely fails, assign to the first available agent)\nif (!selectedAgent) {\n    selectedAgent = availableAgents[0];\n}\n\nreturn {\n  assigned_agent_id: selectedAgent.id,\n  assigned_agent_name: selectedAgent.name,\n  lead_name: leadName,\n  lead_phone: leadPhone,\n  created_at: createdAt,\n  assigned_at: cairoTime\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        -80
+      ],
+      "id": "08a6918b-1692-4176-bd89-2086c92bcbea",
+      "name": "Round Robin Logic"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations/{{ $(\"Filter New Whatsapp conversations\").first().json.chatwoot_conversation_id }}/assignments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"assignee_id\": {{ $node[\"Round Robin Logic\"].json.assigned_agent_id }}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2240,
+        -80
+      ],
+      "id": "022269f5-0598-4407-815a-d11d613db432",
+      "name": "Assign to agent",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Lead Name": "={{ $json.full_name }}",
+            "Phone": "={{ $json.phone_number }}",
+            "Timestamp (created conversation)": "={{ $('Whatsapp lead sync').item.json.body.timestamp }}",
+            "Conversation ID": "={{ $json.chatwoot_conversation_id }}"
+          },
+          "matchingColumns": [
+            "Phone"
+          ],
+          "schema": [
+            {
+              "id": "Lead Name",
+              "displayName": "Lead Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Timestamp (created conversation)",
+              "displayName": "Timestamp (created conversation)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Agent Name",
+              "displayName": "Agent Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Agent ID",
+              "displayName": "Agent ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp (assigned at)",
+              "displayName": "timestamp (assigned at)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Conversation ID",
+              "displayName": "Conversation ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        112
+      ],
+      "id": "747f2728-64ce-4a02-b94f-f1aefb776100",
+      "name": "update new Lead",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Phone": "={{ $('Filter New Whatsapp conversations').first().json.phone_number }}",
+            "Agent Name": "={{ $if($('Round Robin Logic').isExecuted, $('Round Robin Logic').first().json.assigned_agent_name, \"OFFLINE / AWAY\") }}",
+            "Agent ID": "={{ $if($('Round Robin Logic').isExecuted, $('Round Robin Logic').first().json.assigned_agent_id, 0) }}",
+            "timestamp (assigned at)": "={{ $if($('Round Robin Logic').isExecuted, $('Round Robin Logic').first().json.assigned_at, new Date().toLocaleString(\"en-GB\", { timeZone: \"Africa/Cairo\" })) }}",
+            "row_number": 0
+          },
+          "matchingColumns": [
+            "Phone"
+          ],
+          "schema": [
+            {
+              "id": "Lead Name",
+              "displayName": "Lead Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Timestamp (created conversation)",
+              "displayName": "Timestamp (created conversation)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Agent Name",
+              "displayName": "Agent Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Agent ID",
+              "displayName": "Agent ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp (assigned at)",
+              "displayName": "timestamp (assigned at)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Conversation ID",
+              "displayName": "Conversation ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2912,
+        112
+      ],
+      "id": "20d3e4ba-d0f1-412b-a61f-874ea349e285",
+      "name": "update lead with agent",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=0"
+        },
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "detectAutomatically"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1792,
+        -80
+      ],
+      "id": "6015496f-51ac-47f3-94e3-c75958b9077f",
+      "name": "Get row(s) with lead info",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations?status=open",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        672,
+        112
+      ],
+      "id": "1af4e2ca-393b-47b7-b5ee-de55f332cc6a",
+      "name": "Check Open Load",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8906c6b2-3071-4b26-9db4-2f740651dfb4",
+              "leftValue": "={{\n  (() => {\n    const cairoStr = new Date().toLocaleString(\"en-US\", {timeZone: \"Africa/Cairo\"});\n    const cairoTime = new Date(cairoStr);\n    const hour = cairoTime.getHours();\n    const day = cairoTime.getDay();\n    \n    // Returns TRUE if it's Friday 2PM-10PM, or any other day 10AM-10PM\n    return (day === 5) ? (hour >= 14 && hour < 22) : (hour >= 10 && hour < 22);\n  })()\n}}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2016,
+        208
+      ],
+      "id": "9f623628-fa3b-40db-9a51-35f597c1b07d",
+      "name": "Is it Daytime?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations/{{ $node[\"Filter New Whatsapp conversations\"].json[\"chatwoot_conversation_id\"] }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"content\": \"أهلاً بك في سكينة للتطوير العقاري. لضمان حصولك على أقصى درجات الراحة والأمان في اختيار منزلك، جميع مستشارينا العقاريين يقومون حالياً بمساعدة عملاء آخرين لتقديم أفضل خدمة ممكنة. طلبك مهم جداً بالنسبة لنا، وسيقوم فريقنا بالتواصل معك خلال دقائق معدودة بمجرد توفر أحد المستشارين. حتى ذلك الحين، ندعوك لأخذ جولة سريعة في مشروع \\\"ليورا ريزيدنس\\\" من خلال اللينك: https://sakinah.voom.cc/. شكراً لتفهمك ووقتك.\",\n  \"message_type\": \"outgoing\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2240,
+        112
+      ],
+      "id": "d4cdf78f-4d2e-4c15-86c0-d93deb45147b",
+      "name": "At Capacity",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "url": "https://chatwoot.sakinahegypt.com/api/v1/accounts/1/agents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        896,
+        112
+      ],
+      "id": "189db538-b0fd-4925-9b47-03d1c6530d07",
+      "name": "Fetch Raw Agents",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=772967137#gid=772967137",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 772967137,
+          "mode": "list",
+          "cachedResultName": "Agent Status",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=772967137"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        112
+      ],
+      "id": "caf7d799-8880-4426-910e-d1689b419514",
+      "name": "Get Agent Status"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Grab ALL raw data items from the HTTP node\n// We use .all() and .map() to re-combine n8n's split items back into a single array\nconst rawAgents = $(\"Fetch Raw Agents\").all().map(item => item.json);\n\n// Clean up the array (just in case Chatwoot nested it inside a payload/data wrapper)\nlet agentsArray = [];\nif (rawAgents.length === 1 && rawAgents[0].payload) {\n    agentsArray = rawAgents[0].payload;\n} else if (rawAgents.length === 1 && rawAgents[0].data) {\n    agentsArray = rawAgents[0].data;\n} else {\n    agentsArray = rawAgents; \n}\n\n// 2. Grab the blocklist from your Google Sheet\nconst statusLogs = $(\"Get Agent Status\").all().map(item => item.json);\n\n// Create a list of allowed Agent IDs (handling both booleans and text)\nconst allowedIds = statusLogs\n    .filter(row => row[\"Receive Leads\"] === true || String(row[\"Receive Leads\"]).trim().toUpperCase() === \"TRUE\")\n    .map(row => String(row[\"Agent ID\"]));\n\n// 3. Filter the agents: Keep only those whose ID is checked in the sheet\nconst filteredAgents = agentsArray.filter(agent => allowedIds.includes(String(agent.id)));\n\n// 4. Return the filtered array. \n// n8n will automatically turn this array back into multiple items, exactly mimicking the original HTTP node!\nreturn filteredAgents;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        112
+      ],
+      "id": "ec829158-0bdc-4bb5-877a-d57047a5cd19",
+      "name": "Check Agents"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations/{{ $('Filter New Whatsapp conversations').first().json.chatwoot_conversation_id }}/labels",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"labels\": [\"human_active\"]}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2448,
+        -80
+      ],
+      "id": "e84d1bde-cb07-48a3-9125-a7e5687f9552",
+      "name": "assign label",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Whatsapp lead sync": [
+      {
+        "json": {
+          "headers": {
+            "host": "n8n.srv1091696.hstgr.cloud",
+            "user-agent": "rest-client/2.1.0 (linux-musl x86_64) ruby/3.4.4p34",
+            "content-length": "1831",
+            "accept": "application/json",
+            "accept-encoding": "gzip;q=1.0,deflate;q=0.6,identity;q=0.3",
+            "content-type": "application/json",
+            "x-chatwoot-delivery": "9e8614a6-8939-4181-b96a-a6c2772f90e3",
+            "x-chatwoot-signature": "sha256=7bdd2ccbe6cff776dd9c4e10479eba4bea9616510bb11c6f63573b8620457591",
+            "x-chatwoot-timestamp": "1777191635",
+            "x-forwarded-for": "172.18.0.1",
+            "x-forwarded-host": "n8n.srv1091696.hstgr.cloud",
+            "x-forwarded-port": "443",
+            "x-forwarded-proto": "https",
+            "x-forwarded-server": "d339ff90f88d",
+            "x-real-ip": "172.18.0.1"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "additional_attributes": {},
+            "can_reply": true,
+            "channel": "Channel::Whatsapp",
+            "contact_inbox": {
+              "id": 132,
+              "contact_id": 132,
+              "inbox_id": 1,
+              "source_id": "201022580700",
+              "created_at": "2026-04-26T08:20:35.356Z",
+              "updated_at": "2026-04-26T08:20:35.356Z",
+              "hmac_verified": false,
+              "pubsub_token": "zHKS3y6Us4WF62rwwxgt25U8"
+            },
+            "id": 174,
+            "inbox_id": 1,
+            "messages": [
+              {
+                "id": 1166,
+                "content": "Hello! Can I get more info on this?",
+                "account_id": 1,
+                "inbox_id": 1,
+                "conversation_id": 174,
+                "message_type": 0,
+                "created_at": 1777191635,
+                "updated_at": "2026-04-26T08:20:35.417Z",
+                "private": false,
+                "status": "sent",
+                "source_id": "wamid.HBgMMjAxMDIyNTgwNzAwFQIAEhggQUM4RkRFNTk1QkNDODZCMTE5OTcxNTcwRUYyRjFDQTAA",
+                "content_type": "text",
+                "content_attributes": {},
+                "sender_type": "Contact",
+                "sender_id": 132,
+                "external_source_ids": {},
+                "additional_attributes": {},
+                "processed_message_content": "Hello! Can I get more info on this?",
+                "sentiment": {},
+                "conversation": {
+                  "assignee_id": null,
+                  "unread_count": 1,
+                  "last_activity_at": 1777191635,
+                  "contact_inbox": {
+                    "source_id": "201022580700"
+                  }
+                },
+                "sender": {
+                  "additional_attributes": {},
+                  "custom_attributes": {},
+                  "email": null,
+                  "id": 132,
+                  "identifier": null,
+                  "name": "Hanan Negm",
+                  "phone_number": "+201022580700",
+                  "thumbnail": "",
+                  "blocked": false,
+                  "type": "contact"
+                }
+              }
+            ],
+            "labels": [],
+            "meta": {
+              "sender": {
+                "additional_attributes": {},
+                "custom_attributes": {},
+                "email": null,
+                "id": 132,
+                "identifier": null,
+                "name": "Hanan Negm",
+                "phone_number": "+201022580700",
+                "thumbnail": "",
+                "blocked": false,
+                "type": "contact"
+              },
+              "assignee": null,
+              "assignee_type": null,
+              "team": null,
+              "hmac_verified": false
+            },
+            "status": "open",
+            "custom_attributes": {},
+            "snoozed_until": null,
+            "unread_count": 1,
+            "first_reply_created_at": null,
+            "priority": null,
+            "waiting_since": 1777191635,
+            "agent_last_seen_at": 0,
+            "contact_last_seen_at": 0,
+            "last_activity_at": 1777191635,
+            "timestamp": 1777191635,
+            "created_at": 1777191635,
+            "updated_at": 1777191635.4593449,
+            "event": "conversation_created"
+          },
+          "webhookUrl": "https://n8n.srv1091696.hstgr.cloud/webhook/sakinah-lead-sync",
+          "executionMode": "production"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Whatsapp lead sync": {
+      "main": [
+        [
+          {
+            "node": "Filter New Whatsapp conversations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CRM Token8": {
+      "main": [
+        [
+          {
+            "node": "Store Lead in 8x8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Whatsapp conversations": {
+      "main": [
+        [
+          {
+            "node": "update new Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is anyone Home?": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) with lead info",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is it Daytime?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Round Robin Logic": {
+      "main": [
+        [
+          {
+            "node": "Assign to agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Lead in 8x8": {
+      "main": [
+        [
+          {
+            "node": "update lead with agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assign to agent": {
+      "main": [
+        [
+          {
+            "node": "assign label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "update new Lead": {
+      "main": [
+        [
+          {
+            "node": "Check Open Load",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) with lead info": {
+      "main": [
+        [
+          {
+            "node": "Round Robin Logic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No one's Home": {
+      "main": [
+        [
+          {
+            "node": "Get CRM Token8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Open Load": {
+      "main": [
+        [
+          {
+            "node": "Fetch Raw Agents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "At Capacity": {
+      "main": [
+        [
+          {
+            "node": "Get CRM Token8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it Daytime?": {
+      "main": [
+        [
+          {
+            "node": "At Capacity",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No one's Home",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Raw Agents": {
+      "main": [
+        [
+          {
+            "node": "Get Agent Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Agent Status": {
+      "main": [
+        [
+          {
+            "node": "Check Agents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Agents": {
+      "main": [
+        [
+          {
+            "node": "Is anyone Home?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "assign label": {
+      "main": [
+        [
+          {
+            "node": "Get CRM Token8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "21c8746b-85e7-4573-a7e1-021885d9c161",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "JldLAG7BG36BGXbD",
+  "tags": []
+}

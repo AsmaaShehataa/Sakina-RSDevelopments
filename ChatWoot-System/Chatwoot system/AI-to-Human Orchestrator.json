@@ -1,0 +1,270 @@
+{
+  "name": "AI-to-Human Orchestrator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sakinah-ai-handoff",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f2fed7a4-6207-4ae8-8340-b06039f37188",
+      "name": "Webhook",
+      "webhookId": "d0978225-0c76-47b3-bb0b-773c05874a53"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "125f915a-3fc4-4140-bcb7-1f5cbdc31db7",
+              "leftValue": "={{ JSON.stringify($json.body.labels || []).includes(\"hot_lead\") && !JSON.stringify($json.body.labels || []).includes(\"human_active\") }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "6ac1ff86-dbcd-4b62-b834-625c326feaea",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.srv1091696.hstgr.cloud/webhook/lead-sync",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { ...$json.body, event: \"conversation_created\" } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        416,
+        -96
+      ],
+      "id": "6f6801f6-f9b0-48c5-a5d7-efee6b27eecb",
+      "name": "route new lead"
+    }
+  ],
+  "pinData": {
+    "Webhook": [
+      {
+        "json": {
+          "headers": {
+            "host": "n8n.srv1091696.hstgr.cloud",
+            "user-agent": "rest-client/2.1.0 (linux-musl x86_64) ruby/3.4.4p34",
+            "content-length": "3407",
+            "accept": "application/json",
+            "accept-encoding": "gzip;q=1.0,deflate;q=0.6,identity;q=0.3",
+            "content-type": "application/json",
+            "x-chatwoot-delivery": "4d7a8941-dba4-41b7-8123-caa1813556a8",
+            "x-chatwoot-signature": "sha256=dcc11bd15b2cafb21ff8ff75eaee4c56898a17ffcbe52877631f9b16e1189a0c",
+            "x-chatwoot-timestamp": "1782735465",
+            "x-forwarded-for": "172.18.0.1",
+            "x-forwarded-host": "n8n.srv1091696.hstgr.cloud",
+            "x-forwarded-port": "443",
+            "x-forwarded-proto": "https",
+            "x-forwarded-server": "10572944e6c0",
+            "x-real-ip": "172.18.0.1"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "additional_attributes": {
+              "chat_id": 1963855929,
+              "business_connection_id": null
+            },
+            "can_reply": true,
+            "channel": "Channel::Telegram",
+            "contact_inbox": {
+              "id": 861,
+              "contact_id": 861,
+              "inbox_id": 2,
+              "source_id": "1963855929",
+              "created_at": "2026-06-21T12:33:02.670Z",
+              "updated_at": "2026-06-21T12:33:02.670Z",
+              "hmac_verified": false,
+              "pubsub_token": "WohpVdnhQq9J45CdfsRSnzDb"
+            },
+            "id": 1032,
+            "inbox_id": 2,
+            "messages": [
+              {
+                "id": 8474,
+                "content": "ممتاز، تم التأكيد. سيقوم أحد كبار مستشارينا العقاريين بالتواصل مع حضرتك هاتفياً على هذا الرقم في أقرب وقت لتزويدك بكافة التفاصيل.\n\nشكراً جزيلاً لاهتمامك وثقتك في سَكينة للتطوير العقاري.",
+                "account_id": 1,
+                "inbox_id": 2,
+                "conversation_id": 1032,
+                "message_type": 1,
+                "created_at": 1782733486,
+                "updated_at": "2026-06-29T11:44:46.668Z",
+                "private": false,
+                "status": "sent",
+                "source_id": "355",
+                "content_type": "text",
+                "content_attributes": {},
+                "sender_type": "User",
+                "sender_id": 1,
+                "external_source_ids": {},
+                "additional_attributes": {},
+                "processed_message_content": "ممتاز، تم التأكيد. سيقوم أحد كبار مستشارينا العقاريين بالتواصل مع حضرتك هاتفياً على هذا الرقم في أقرب وقت لتزويدك بكافة التفاصيل.\n\nشكراً جزيلاً لاهتمامك وثقتك في سَكينة للتطوير العقاري.",
+                "sentiment": {},
+                "conversation": {
+                  "assignee_id": null,
+                  "unread_count": 0,
+                  "last_activity_at": 1782735465,
+                  "contact_inbox": {
+                    "source_id": "1963855929"
+                  }
+                },
+                "sender": {
+                  "id": 1,
+                  "name": "Omar Rateb",
+                  "available_name": "Omar Rateb",
+                  "avatar_url": "",
+                  "type": "user",
+                  "availability_status": "busy",
+                  "thumbnail": ""
+                }
+              }
+            ],
+            "labels": [],
+            "meta": {
+              "sender": {
+                "additional_attributes": {
+                  "username": "Omar_Rateb",
+                  "language_code": "en",
+                  "avatar_url_hash": "2f77189a6ee382a6efa1967b31324fbd4afd935dbef4bf42388d663dfaffff4e",
+                  "last_avatar_sync_at": "2026-06-21T12:33:03Z",
+                  "social_telegram_user_id": 1963855929,
+                  "social_telegram_user_name": "Omar_Rateb"
+                },
+                "custom_attributes": {
+                  "requested_area": "170",
+                  "target_project": "Liora Residence 1",
+                  "preferred_floor": "Typical",
+                  "qualification_status": "qualified"
+                },
+                "email": null,
+                "id": 861,
+                "identifier": null,
+                "name": "Omar Rateb",
+                "phone_number": null,
+                "thumbnail": "https://chatwoot.sakinahegypt.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBb2dCIiwiZXhwIjpudWxsLCJwdXIiOiJibG9iX2lkIn19--f14cfd2375a305c9baae2805db834abeab187ded/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBTU0lJYW5CbkJqb0dSVlE2RTNKbGMybDZaVjkwYjE5bWFXeHNXd2RwQWZvdyIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--a9dd7cfb55a750faebb1c8c7a55d9874a8dfc230/file_0.jpg",
+                "blocked": false,
+                "type": "contact"
+              },
+              "assignee": null,
+              "assignee_type": null,
+              "team": null,
+              "hmac_verified": false
+            },
+            "status": "open",
+            "custom_attributes": {},
+            "snoozed_until": null,
+            "unread_count": 0,
+            "first_reply_created_at": "2026-06-29T11:42:49.036Z",
+            "priority": null,
+            "waiting_since": 0,
+            "agent_last_seen_at": 1782733975,
+            "contact_last_seen_at": 0,
+            "last_activity_at": 1782735465,
+            "timestamp": 1782735465,
+            "created_at": 1782733361,
+            "updated_at": 1782735465.616628,
+            "event": "conversation_updated",
+            "changed_attributes": [
+              {
+                "updated_at": {
+                  "previous_value": "2026-06-29T11:52:55.774Z",
+                  "current_value": "2026-06-29T12:17:45.579Z"
+                }
+              },
+              {
+                "cached_label_list": {
+                  "previous_value": "hot_lead",
+                  "current_value": ""
+                }
+              },
+              {
+                "label_list": {
+                  "previous_value": [
+                    "hot_lead"
+                  ],
+                  "current_value": []
+                }
+              }
+            ]
+          },
+          "webhookUrl": "https://n8n.srv1091696.hstgr.cloud/webhook/sakinah-ai-handoff",
+          "executionMode": "production"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "route new lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "3b24e3a3-e382-4c94-b87b-e5bc9cb45efa",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "0CWIXzshJYc4QDfy",
+  "tags": []
+}

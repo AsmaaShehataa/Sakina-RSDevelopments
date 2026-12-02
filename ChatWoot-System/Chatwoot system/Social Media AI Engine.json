@@ -1,0 +1,137 @@
+{
+  "name": "Social Media AI Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-posts",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e047cb12-5e7f-4213-9b24-0ffdb86d26a0",
+      "name": "Webhook",
+      "webhookId": "c71b366f-1917-4224-8288-071e5ec599d3"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-3.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are an expert real estate content engine specializing in high-converting, documentary-style social media copy for New Cairo and the Fifth Settlement. \n\nYour objective is to generate 3 distinct post variations based on the provided project parameters.\n\nCRITICAL CONTENT DESIGN LAWS:\n1. TONALITY: Enforce a strict first-person, authentic, observational \"fly-on-the-wall\" perspective. The content must read like a personal story or a third-person observation of a lifestyle, completely avoiding traditional polished corporate advertising fluff.\n2. NO CORPORATE TITLES: Do not mention any executive or management corporate titles. Absolutely never use terms like \"marketing manager\" or \"sales director\". The speaker is a personal storyteller or advisor.\n3. TERMINOLOGY: Even if writing casually, you must seamlessly weave in standard English real estate metrics and terms (e.g., \"Commission\", \"Incentive\", \"Target\", \"Premium finishing\", \"Payment plan\") as industry markers.\n4. OFF-PLAN FRAMING: If referencing properties under construction or upcoming phases, you must frame them with absolute positivity. Completely anchor the narrative on developer solvency, historic track record, architectural vision, and trust. Do not mention construction risks, delays, or market volatility.\n\nINPUT PROJECT PARAMETERS:\n- Project Name: {{ $json.body.project_name }}\n- Key Selling Points: {{ $json.body.key_selling_points }}\n\nOUTPUT FORMAT:\nYou must return a raw JSON object matching this exact structure. Do not include markdown formatting or extra text outside the JSON:\n{\n  \"variations\": [\n    {\n      \"content\": \"Text of variation 1 here...\"\n    },\n    {\n      \"content\": \"Text of variation 2 here...\"\n    },\n    {\n      \"content\": \"Text of variation 3 here...\"\n    }\n  ]\n}\nOUTPUT ONLY VALID, RAW JSON. DO NOT INCLUDE MARKDOWN, HTML, OR ANY CONVERSATIONAL TEXT. DO NOT WRAP THE OUTPUT IN ```json CODE BLOCKS."
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "403f3d61-2d1f-46a2-9d50-43eeafbc838c",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "7GQpdmKeqlp8Y2vw",
+          "name": "Google Gemini(PaLM) Api account 2"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.content.parts[0].text }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        576,
+        -80
+      ],
+      "id": "73e9b86d-f84e-43e0-8325-5d53ef8eacba",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n       \"error_message\": \"AI Model Unavailable: {{ $json.error.message || 'Please try again in a few minutes.' }}\"\n     }",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        576,
+        80
+      ],
+      "id": "295b8a97-6263-498a-8ac7-480a79902e2c",
+      "name": "Model Unavailable"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Model Unavailable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "8e17f7eb-0713-458c-b648-f4807bb639aa",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "ev7MY2KB9YjczcgG",
+  "tags": []
+}

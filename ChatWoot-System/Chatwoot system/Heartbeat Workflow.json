@@ -1,0 +1,199 @@
+{
+  "name": "Heartbeat Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/5 10-22 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e9d35e7f-c0fc-41c3-8a42-e3091a3dbf9e",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://chatwoot.sakinahegypt.com/api/v1/accounts/1/agents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "ef69c9d7-b435-4fa1-ac57-b96a317a9fb4",
+      "name": "Check Agents",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Grab raw agents safely\nconst rawAgents = $(\"Check Agents\").all().map(item => item.json);\nlet agentsArray = [];\nif (rawAgents.length === 1 && rawAgents[0].payload) {\n    agentsArray = rawAgents[0].payload;\n} else if (rawAgents.length === 1 && rawAgents[0].data) {\n    agentsArray = rawAgents[0].data;\n} else {\n    agentsArray = rawAgents; \n}\n\n// 2. Set up timestamps\nconst cairoStr = new Date().toLocaleString(\"en-US\", {timeZone: \"Africa/Cairo\"});\nconst cairoDateObj = new Date(cairoStr);\n\n// Format Date as DD/MM/YYYY\nconst day = String(cairoDateObj.getDate()).padStart(2, '0');\nconst month = String(cairoDateObj.getMonth() + 1).padStart(2, '0');\nconst year = cairoDateObj.getFullYear();\nconst formattedDate = `${day}/${month}/${year}`;\n\n// Format exact Timestamp\nconst currentCairoTime = new Date().toLocaleString(\"en-GB\", { timeZone: \"Africa/Cairo\" });\n\n// 3. Build the output array for ALL agents\nconst sheetLogs = agentsArray.map(agent => {\n    // If their status is online, label them Online. Otherwise, label them Offline.\n    const currentStatus = (agent.availability_status === 'online') ? \"Online\" : \"Offline\";\n    \n    return {\n        json: {\n            \"Timestamp\": currentCairoTime,\n            \"Date\": formattedDate,\n            \"Agent ID\": agent.id,\n            \"Agent Name\": agent.name,\n            \"Status\": currentStatus\n        }\n    };\n});\n\nreturn sheetLogs;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "58e4cd7c-3d88-4642-85ce-edb35aae49ea",
+      "name": "Format Logs"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit?gid=1048449770#gid=1048449770",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1048449770,
+          "mode": "list",
+          "cachedResultName": "Agent Heartbeat Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PRhhm3-8lv0y0nNO0mJMFh5HR6BMh3V52c3BwGFn0Ck/edit#gid=1048449770"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Agent ID",
+              "displayName": "Agent ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Agent Name",
+              "displayName": "Agent Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        624,
+        0
+      ],
+      "id": "80c35d13-2564-4c4f-9147-627369dedcfe",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Check Agents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Agents": {
+      "main": [
+        [
+          {
+            "node": "Format Logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Logs": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "b490fb81-7b6e-4ced-9a17-d7aa75937d67",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "TPou8m6pBbwwymXZ",
+  "tags": []
+}

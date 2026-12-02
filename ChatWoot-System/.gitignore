@@ -1,0 +1,9 @@
+.env
+.env.local
+*.log
+.DS_Store
+data/
+
+# local exports / PII
+*.xlsx
+.env.chatwoot

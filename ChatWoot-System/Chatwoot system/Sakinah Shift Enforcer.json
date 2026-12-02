@@ -1,0 +1,137 @@
+{
+  "name": "Sakinah Shift Enforcer",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 22,
+              "triggerAtMinute": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5d56799a-c798-465a-957f-3f19f8fa36ba",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const agents = $(\"Check Agents\").all().map(a => a.json);\n\n// Filter for agents who are ONLINE and are NOT administrators\nconst onlineTeam = agents.filter(a => {\n  return a.availability_status === 'online' && a.role !== 'administrator';\n});\n\n// n8n will pass each agent forward as a separate item\nreturn onlineTeam.map(agent => ({ json: agent }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "79c93a56-a0ce-4114-be4f-c317a1794b6b",
+      "name": "Filter the team"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/agents/{{ $json.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"availability\": \"offline\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        624,
+        0
+      ],
+      "id": "634f17e2-95c4-4cfd-96ae-7f46085c1fda",
+      "name": "HTTP Request1",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://chatwoot.sakinahegypt.com/api/v1/accounts/1/agents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "b7e7bb6a-37db-4b4c-9006-a9f9e2bfe35d",
+      "name": "Check Agents",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Check Agents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter the team": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Agents": {
+      "main": [
+        [
+          {
+            "node": "Filter the team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "78d9f44e-d50c-40ac-909a-a138513ed1a7",
+  "meta": {
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "L1HvwxGKUnEbZWxK",
+  "tags": []
+}

@@ -1,0 +1,131 @@
+{
+  "name": "Security Monitor Chatwoot",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "da539df1-9bd0-4272-83fa-f90e453f007a",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://chatwoot.sakinahegypt.com/api/v1/accounts/1/agents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "f98c70cb-aa09-4b8f-b58c-355bccccb814",
+      "name": "Check Agents",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "1963855929",
+        "text": "={{ $node[\"Compliance Officer\"].json.alert_message }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        624,
+        0
+      ],
+      "id": "4a2502df-3148-4db2-99ad-b6a34bb5897d",
+      "name": "Send a text message",
+      "webhookId": "b29b45f8-4824-44e9-8c82-3b14617682b8",
+      "credentials": {
+        "telegramApi": {
+          "id": "66ztpnrVkyPqcvo9",
+          "name": "Chatwoot security Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Get all agents\nconst agents = $(\"Check Agents\").all().map(a => a.json);\n\n// 2. Identify the rule-breakers\n// We ignore administrators and only look for people with auto_offline disabled\nconst violators = agents.filter(a => {\n  return a.role !== 'administrator' && a.auto_offline === false;\n});\n\n// 3. If everyone is compliant, stop here\nif (violators.length === 0) return [];\n\n// 4. Format the alert message\nreturn violators.map(v => ({\n  json: {\n    agent_name: v.name,\n    agent_email: v.email,\n    alert_message: `⚠️ SECURITY ALERT: Agent ${v.name} has disabled \"Auto Offline\".`\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "be0abcf8-b968-49d6-b3ea-30ee858e9696",
+      "name": "Compliance Officer"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Check Agents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Agents": {
+      "main": [
+        [
+          {
+            "node": "Compliance Officer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compliance Officer": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "358deded-5b7c-47f3-9629-be96af4c22a6",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "VLHtY35fm0D01kMd",
+  "tags": []
+}

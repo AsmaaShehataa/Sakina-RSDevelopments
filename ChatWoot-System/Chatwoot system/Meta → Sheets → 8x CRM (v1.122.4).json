@@ -1,0 +1,2079 @@
+{
+  "name": "Meta → Sheets → 8x CRM (v1.122.4)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -592,
+        -800
+      ],
+      "id": "8a208fd3-7e7b-41cc-8ce1-3964721a78b7",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst out = [];\n\n// --- NEW: basic calling-code map (extend if needed) ---\nconst COUNTRY_CALLING_CODES = [\n  { iso: 'EG', codes: ['20'] },\n  { iso: 'SA', codes: ['966'] },\n  { iso: 'AE', codes: ['971'] },\n  { iso: 'QA', codes: ['974'] },\n  { iso: 'KW', codes: ['965'] },\n  { iso: 'BH', codes: ['973'] },\n  { iso: 'OM', codes: ['968'] },\n  { iso: 'JO', codes: ['962'] },\n  { iso: 'LB', codes: ['961'] },\n  { iso: 'TR', codes: ['90'] },\n  { iso: 'DE', codes: ['49'] },\n  { iso: 'FR', codes: ['33'] },\n  { iso: 'GB', codes: ['44'] },\n  { iso: 'IT', codes: ['39'] },\n  { iso: 'ES', codes: ['34'] },\n  { iso: 'AR', codes: ['54'] },\n  { iso: 'US', codes: ['1'] },\n  { iso: 'CA', codes: ['1'] },\n];\n\nfunction detectCountryIso(phoneRaw) {\n  if (!phoneRaw) return 'EG';\n\n  // Keep + and digits only\n  let clean = phoneRaw.replace(/[^\\d+]/g, '');\n\n  // Convert 00xx... to +xx...\n  if (clean.startsWith('00')) {\n    clean = '+' + clean.slice(2);\n  }\n\n  // If no + or too short, assume Egypt\n  if (!clean.startsWith('+') || clean.length < 4) {\n    return 'EG';\n  }\n\n  const digits = clean.slice(1); // after +\n\n  // Try longest code first\n  const entries = [...COUNTRY_CALLING_CODES].sort((a, b) => {\n    const maxA = Math.max(...a.codes.map(c => c.length));\n    const maxB = Math.max(...b.codes.map(c => c.length));\n    return maxB - maxA;\n  });\n\n  for (const entry of entries) {\n    for (const code of entry.codes) {\n      if (digits.startsWith(code)) {\n        return entry.iso;\n      }\n    }\n  }\n\n  return 'EG'; // fallback\n}\n\nfor (const item of items) {\n  const j = item.json;\n\n  const nameRaw  = (j.property_contact_name || '').toString().trim();\n  const phoneRaw = (j.property_phone || '').toString().trim();\n  const notes    = (j.property_any_notes || '').toString().trim();\n  const emailRaw = (j.property_email || '').toString().trim();\n\n  const alreadyAdded = j.property_added_to_crm === true;\n\n  // 1) Only send when Name is filled\n  if (!nameRaw) {\n    continue;\n  }\n\n  // 2) Only send when Phone is filled\n  if (!phoneRaw) {\n    continue;\n  }\n\n  // 3) Skip if already added to CRM\n  if (alreadyAdded) {\n    continue;\n  }\n\n  // --- UPDATED: NORMALIZE PHONE NUMBER (international-friendly) ---\n\n  // Keep only digits (what we send to 8x)\n  let phoneDigits = phoneRaw.replace(/[^0-9]/g, '');\n\n  // OLD BEHAVIOUR: if after cleaning we don't have at least 10 digits, skip\n  if (phoneDigits.length < 10) {\n    continue;\n  }\n\n  // NEW: detect country from the original raw phone (with + / 00)\n  const phoneCountryIso  = detectCountryIso(phoneRaw);\n  const callingEntry     = COUNTRY_CALLING_CODES.find(e => e.iso === phoneCountryIso);\n  const phoneCountryCode = callingEntry ? ('+' + callingEntry.codes[0]) : '+20';\n\n  const description = notes || '';\n\n  out.push({\n    json: {\n      full_name: nameRaw,\n      phone_number: phoneDigits,          // now supports international digits too\n      email: emailRaw || '',\n      form_id: j.id || '',                // you said: no explicit form_id mapping\n      description: description,\n      _source: 'notion',\n      _notionPageId: j.id || null,\n\n      // NEW FIELDS FOR INTERNATIONAL HANDLING\n      phone_country_iso: phoneCountryIso,     // e.g. \"EG\", \"AR\"\n      phone_country_code: phoneCountryCode,   // e.g. \"+20\", \"+54\"\n    }\n  });\n}\n\nreturn out;\n"
+      },
+      "name": "Filter New Leads FrontDesk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        -608
+      ],
+      "id": "9d4f8508-5d26-4515-9700-ae4200f19c2c"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/oauth/token",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "password"
+            },
+            {
+              "name": "client_id",
+              "value": "2"
+            },
+            {
+              "name": "client_secret",
+              "value": "uDwILiJrCa689YTM11XYSjeINGN3utbhqeq9Skt2"
+            },
+            {
+              "name": "username",
+              "value": "omar.rateb@sakinahegypt.com"
+            },
+            {
+              "name": "password",
+              "value": "0m@rh@teM1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Get CRM Token2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        304,
+        -608
+      ],
+      "id": "4b41e094-1d82-40f0-9b30-a4c75e579c18"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/api/v1/lead_generation/web_form_routings/storeLead",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            },
+            {
+              "name": "authorization",
+              "value": "={{('Bearer ' + $node[\"Get CRM Token2\"].json[\"access_token\"]).replace(/\\r?\\n|\\r/g, '').trim()}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"title\": \"\",\n  \"first_name\": \"{{ $('Filter New Leads FrontDesk').item.json.full_name ? $('Filter New Leads FrontDesk').item.json.full_name.split(' ')[0] : '' }}\",\n  \"middle_name\": \"\",\n  \"last_name\": \"{{ $('Filter New Leads FrontDesk').item.json.full_name && $('Filter New Leads FrontDesk').item.json.full_name.split(' ').length > 1 ? $('Filter New Leads FrontDesk').item.json.full_name.split(' ').slice(1).join(' ') : '' }}\",\n  \"full_name\": \"{{ $('Filter New Leads FrontDesk').item.json.full_name || '' }}\",\n  \"description\": \"{{ $('Filter New Leads FrontDesk').item.json.description || '' }}\",\n  \"company\": \"\",\n  \"address\": \"\",\n  \"zip_code\": \"\",\n  \"birthdate\": \"\",\n  \"phones\": [\n  {\n    \"phone\": \"{{ $('Filter New Leads FrontDesk').item.json.phone_number }}\",\n    \"country_code\": \"{{ $('Filter New Leads FrontDesk').item.json.phone_country_iso || 'EG' }}\"\n  }\n]\n,\n  \"social_accounts\": [\n    {\n      \"social_account\": \"{{ $('Filter New Leads FrontDesk').item.json.email || '' }}\",\n      \"account_type_id\": 22\n    }\n  ],\n  \"form_id\": \"{{ $('Set FrontDesk Form ID').item.json.form_id }}\"\n}",
+        "options": {}
+      },
+      "name": "Store Lead in 8x2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        528,
+        -608
+      ],
+      "id": "5d967963-5c12-44b9-8e80-dbd5af535961",
+      "executeOnce": false,
+      "alwaysOutputData": false,
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "getAll",
+        "databaseId": {
+          "__rl": true,
+          "value": "2b34d5ca-4668-80bb-8514-f28f88c4dde3",
+          "mode": "list",
+          "cachedResultName": "DB – Front-desk Communications Log",
+          "cachedResultUrl": "https://www.notion.so/2b34d5ca466880bb8514f28f88c4dde3"
+        },
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        -368,
+        -608
+      ],
+      "id": "8959a6f6-af11-4070-8219-fb564fe4eb91",
+      "name": "Get many database pages",
+      "credentials": {
+        "notionApi": {
+          "id": "CDyILvCrf85y5V78",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "update",
+        "pageId": {
+          "__rl": true,
+          "value": "={{ $('Filter New Leads FrontDesk').item.json._notionPageId }}",
+          "mode": "id"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Added to CRM?|checkbox",
+              "checkboxValue": "={{ true }}"
+            },
+            {
+              "key": "CRM Lead ID|rich_text",
+              "textContent": "={{ $node[\"Store Lead in 8x2\"].json[\"data\"][\"id\"].toString() }}\n"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        752,
+        -608
+      ],
+      "id": "361765b6-505e-44bc-8c93-f4705c2d6cc4",
+      "name": "Update a database page",
+      "credentials": {
+        "notionApi": {
+          "id": "CDyILvCrf85y5V78",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst out = [];\n\nfor (const item of items) {\n  const j = item.json;\n\n  const channel  = (j.property_channel || '').trim();           // WhatsApp / Hotline\n  const campaign = (j.property_campaign || '').trim();          // C-liora 25% DP / C- E143 -25% DP / null\n  const source   = (j.property_lead_source || '').trim();       // Digital Campaign / Outdoor\n\n  let formId;\n\n  // 🎯 Example mapping logic:\n  if (channel === 'WhatsApp' && campaign === 'C-liora 25% DP') {\n    formId = 'FD-LIORA-WA';\n  } else if (channel === 'Hotline' && campaign === 'C-liora 25% DP') {\n    formId = 'FD-LIORA-HOTLINE';\n  } else if (channel === 'WhatsApp' && campaign === 'C- E143 -25% DP') {\n    formId = 'FD-E143-WA';\n  } else if (channel === 'Hotline' && campaign === 'C- E143 -25% DP') {\n    formId = 'FD-E143-HOTLINE';\n  } else if (channel === 'WhatsApp') {\n    formId = 'FD-GENERIC-WA';\n  } else if (channel === 'Hotline') {\n    formId = 'FD-GENERIC-HOTLINE';\n  } else {\n    // Fallback: generic front desk form\n    formId = 'FD-GENERIC';\n  }\n\n  out.push({\n    json: {\n      ...j,\n      form_id: 12092025, // 👈 add static form_id based on business logic\n    },\n  });\n}\n\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        80,
+        -608
+      ],
+      "id": "f1bf1390-bd9d-40db-8423-50b8e329ef4d",
+      "name": "Set FrontDesk Form ID"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/oauth/token",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "password"
+            },
+            {
+              "name": "client_id",
+              "value": "2"
+            },
+            {
+              "name": "client_secret",
+              "value": "uDwILiJrCa689YTM11XYSjeINGN3utbhqeq9Skt2"
+            },
+            {
+              "name": "username",
+              "value": "omar.rateb@sakinahegypt.com"
+            },
+            {
+              "name": "password",
+              "value": "0m@rh@teM1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Get CRM Token7",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        80,
+        -800
+      ],
+      "id": "a1dd95ef-6622-4df8-b704-ffd69f7bea35"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/api/v1/lead_generation/web_form_routings/storeLead",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            },
+            {
+              "name": "authorization",
+              "value": "={{('Bearer ' + $node[\"Get CRM Token7\"].json[\"access_token\"]).replace(/\\r?\\n|\\r/g, '').trim()}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"title\": \"\",\n  \"first_name\": \"{{ $('Filter New Leads Ramadan Offer').item.json.full_name.split(' ')[0] }}\",\n  \"middle_name\": \"\",\n  \"last_name\": \"{{ $('Filter New Leads Ramadan Offer').item.json.full_name.split(' ').slice(1).join(' ') }}\",\n  \"full_name\": \"{{ $('Filter New Leads Ramadan Offer').item.json.full_name }}\",\n  \n  \"description\": \"{{ $('Filter New Leads Ramadan Offer').item.json.description }}\",\n\n  \"company\": \"\",\n  \"address\": \"\",\n  \"zip_code\": \"\",\n\n  \"phones\": [\n    {\n      \"phone\": \"{{ $('Filter New Leads Ramadan Offer').item.json.phone_number.replace(/[^0-9]/g, '') }}\",\n      \"country_code\": \"{{ $('Filter New Leads Ramadan Offer').item.json.phone_country_iso || 'EG' }}\"\n    }\n  ],\n\n  \"social_accounts\": [\n    {\n      \"social_account\": \"{{ $('Filter New Leads Ramadan Offer').item.json.email }}\",\n      \"account_type_id\": 22\n    }\n  ],\n  \n  \"form_id\": \"{{ $('Filter New Leads Ramadan Offer').item.json.form_id || '' }}\"\n}",
+        "options": {}
+      },
+      "name": "Store Lead in 8x7",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        304,
+        -800
+      ],
+      "id": "eca85592-2590-4507-b282-3f52392bc0ea",
+      "executeOnce": false,
+      "alwaysOutputData": false,
+      "retryOnFail": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/16FlWXocIAWy-wuZeQbhk9kuz8MoYrB8M7_JT_q4Yf14/edit?fbclid=IwY2xjawQQ_i5leHRuA2FlbQIxMABicmlkETExd0NuT1llbkphczZGcldVc3J0YwZhcHBfaWQPNTE0NzcxNTY5MjI4MDYxAAEe26gdcSFvRucbMUIYtD00bLDDfZYQdTVUUy4AOUOQkwdhYHa8tzlv61ZMkOg_aem_a7062j5I_l6kqJmN4b0c2A&gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1016162671,
+          "mode": "list",
+          "cachedResultName": "27-08-2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FlWXocIAWy-wuZeQbhk9kuz8MoYrB8M7_JT_q4Yf14/edit#gid=1016162671"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Filter New Leads Ramadan Offer').item.json.row_number }}",
+            "crm_status": "Sent",
+            "wa_status": ""
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_time",
+              "displayName": "created_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_id",
+              "displayName": "ad_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_name",
+              "displayName": "ad_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset_id",
+              "displayName": "adset_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset_name",
+              "displayName": "adset_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_id",
+              "displayName": "campaign_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_name",
+              "displayName": "campaign_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_id",
+              "displayName": "form_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_name",
+              "displayName": "form_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_organic",
+              "displayName": "is_organic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "platform",
+              "displayName": "platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "هل_أنت_مهتم_بشراء_عقار_حالياً؟",
+              "displayName": "هل_أنت_مهتم_بشراء_عقار_حالياً؟",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "رقم_الواتساب",
+              "displayName": "رقم_الواتساب",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "الاسم_بالكامل",
+              "displayName": "الاسم_بالكامل",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "المسمى_الوظيفي",
+              "displayName": "المسمى_الوظيفي",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone_number",
+              "displayName": "phone_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_status",
+              "displayName": "lead_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wa_status",
+              "displayName": "wa_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "crm_status",
+              "displayName": "crm_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        528,
+        -800
+      ],
+      "id": "5620a22d-5575-4ec9-9323-57066c84634f",
+      "name": "Update row in Seraya Lead jan 2026 - Youssef vid2",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/16FlWXocIAWy-wuZeQbhk9kuz8MoYrB8M7_JT_q4Yf14/edit?fbclid=IwY2xjawQQ_i5leHRuA2FlbQIxMABicmlkETExd0NuT1llbkphczZGcldVc3J0YwZhcHBfaWQPNTE0NzcxNTY5MjI4MDYxAAEe26gdcSFvRucbMUIYtD00bLDDfZYQdTVUUy4AOUOQkwdhYHa8tzlv61ZMkOg_aem_a7062j5I_l6kqJmN4b0c2A&gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1016162671,
+          "mode": "list",
+          "cachedResultName": "27-08-2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FlWXocIAWy-wuZeQbhk9kuz8MoYrB8M7_JT_q4Yf14/edit#gid=1016162671"
+        },
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "detectAutomatically"
+            }
+          }
+        }
+      },
+      "name": "Get Rows from Ramadan Offer",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        -368,
+        -800
+      ],
+      "id": "6bb53a15-99e0-4ff6-b674-ecec977d5d04",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Filter new leads and normalize phone + country detection\n * Updated for Arabic Headers (E143 Campaign) + Email Fix\n */\n\nconst countryCallingCodeMap = {\n  // --- MENA & Current List (Kept) ---\n  '20':  { iso2: 'EG', name: 'Egypt' },\n  '212': { iso2: 'MA', name: 'Morocco' },\n  '213': { iso2: 'DZ', name: 'Algeria' },\n  '216': { iso2: 'TN', name: 'Tunisia' },\n  '218': { iso2: 'LY', name: 'Libya' },\n  '249': { iso2: 'SD', name: 'Sudan' },\n  '965': { iso2: 'KW', name: 'Kuwait' },\n  '966': { iso2: 'SA', name: 'Saudi Arabia' },\n  '967': { iso2: 'YE', name: 'Yemen' },\n  '968': { iso2: 'OM', name: 'Oman' },\n  '971': { iso2: 'AE', name: 'UAE' },\n  '964': { iso2: 'IQ', name: 'Iraq' },\n  '962': { iso2: 'JO', name: 'Jordan' },\n  '963': { iso2: 'SY', name: 'Syria' },\n  '974': { iso2: 'QA', name: 'Qatar' },\n  '973': { iso2: 'BH', name: 'Bahrain' },\n  '961': { iso2: 'LB', name: 'Lebanon' },\n  '970': { iso2: 'PS', name: 'Palestine' },\n  '972': { iso2: 'IL', name: 'Israel' },\n  '90':  { iso2: 'TR', name: 'Turkey' },\n  '98':  { iso2: 'IR', name: 'Iran' },\n\n  // --- North America (NANP) ---\n  '1':   { iso2: 'US', name: 'USA/Canada' }, \n  // Note: Most Caribbean nations use +1xxx. If you need specific islands (e.g. Jamaica +1876), add them here as 4-digit keys.\n\n  // --- Africa (Rest of) ---\n  '27':  { iso2: 'ZA', name: 'South Africa' },\n  '234': { iso2: 'NG', name: 'Nigeria' },\n  '254': { iso2: 'KE', name: 'Kenya' },\n  '251': { iso2: 'ET', name: 'Ethiopia' },\n  '233': { iso2: 'GH', name: 'Ghana' },\n  '225': { iso2: 'CI', name: 'Ivory Coast' },\n  '256': { iso2: 'UG', name: 'Uganda' },\n  '255': { iso2: 'TZ', name: 'Tanzania' },\n  '221': { iso2: 'SN', name: 'Senegal' },\n  '237': { iso2: 'CM', name: 'Cameroon' },\n  '260': { iso2: 'ZM', name: 'Zambia' },\n  '263': { iso2: 'ZW', name: 'Zimbabwe' },\n  '261': { iso2: 'MG', name: 'Madagascar' },\n  '244': { iso2: 'AO', name: 'Angola' },\n  '230': { iso2: 'MU', name: 'Mauritius' },\n  '241': { iso2: 'GA', name: 'Gabon' },\n  '220': { iso2: 'GM', name: 'Gambia' },\n  '222': { iso2: 'MR', name: 'Mauritania' },\n  '223': { iso2: 'ML', name: 'Mali' },\n  '224': { iso2: 'GN', name: 'Guinea' },\n  '226': { iso2: 'BF', name: 'Burkina Faso' },\n  '227': { iso2: 'NE', name: 'Niger' },\n  '228': { iso2: 'TG', name: 'Togo' },\n  '229': { iso2: 'BJ', name: 'Benin' },\n  '231': { iso2: 'LR', name: 'Liberia' },\n  '232': { iso2: 'SL', name: 'Sierra Leone' },\n  '235': { iso2: 'TD', name: 'Chad' },\n  '236': { iso2: 'CF', name: 'Central African Republic' },\n  '238': { iso2: 'CV', name: 'Cape Verde' },\n  '239': { iso2: 'ST', name: 'Sao Tome & Principe' },\n  '240': { iso2: 'GQ', name: 'Equatorial Guinea' },\n  '242': { iso2: 'CG', name: 'Congo - Brazzaville' },\n  '243': { iso2: 'CD', name: 'Congo - Kinshasa' },\n  '245': { iso2: 'GW', name: 'Guinea-Bissau' },\n  '246': { iso2: 'IO', name: 'British Indian Ocean Territory' },\n  '248': { iso2: 'SC', name: 'Seychelles' },\n  '250': { iso2: 'RW', name: 'Rwanda' },\n  '252': { iso2: 'SO', name: 'Somalia' },\n  '253': { iso2: 'DJ', name: 'Djibouti' },\n  '257': { iso2: 'BI', name: 'Burundi' },\n  '258': { iso2: 'MZ', name: 'Mozambique' },\n  '262': { iso2: 'RE', name: 'Reunion / Mayotte' },\n  '264': { iso2: 'NA', name: 'Namibia' },\n  '265': { iso2: 'MW', name: 'Malawi' },\n  '266': { iso2: 'LS', name: 'Lesotho' },\n  '267': { iso2: 'BW', name: 'Botswana' },\n  '268': { iso2: 'SZ', name: 'Eswatini' },\n  '269': { iso2: 'KM', name: 'Comoros' },\n  '290': { iso2: 'SH', name: 'Saint Helena' },\n  '291': { iso2: 'ER', name: 'Eritrea' },\n  '297': { iso2: 'AW', name: 'Aruba' },\n  '298': { iso2: 'FO', name: 'Faroe Islands' },\n  '299': { iso2: 'GL', name: 'Greenland' },\n\n  // --- Europe ---\n  '44':  { iso2: 'GB', name: 'United Kingdom' },\n  '33':  { iso2: 'FR', name: 'France' },\n  '49':  { iso2: 'DE', name: 'Germany' },\n  '39':  { iso2: 'IT', name: 'Italy' },\n  '34':  { iso2: 'ES', name: 'Spain' },\n  '30':  { iso2: 'GR', name: 'Greece' },\n  '31':  { iso2: 'NL', name: 'Netherlands' },\n  '32':  { iso2: 'BE', name: 'Belgium' },\n  '36':  { iso2: 'HU', name: 'Hungary' },\n  '40':  { iso2: 'RO', name: 'Romania' },\n  '41':  { iso2: 'CH', name: 'Switzerland' },\n  '43':  { iso2: 'AT', name: 'Austria' },\n  '45':  { iso2: 'DK', name: 'Denmark' },\n  '46':  { iso2: 'SE', name: 'Sweden' },\n  '47':  { iso2: 'NO', name: 'Norway' },\n  '48':  { iso2: 'PL', name: 'Poland' },\n  '350': { iso2: 'GI', name: 'Gibraltar' },\n  '351': { iso2: 'PT', name: 'Portugal' },\n  '352': { iso2: 'LU', name: 'Luxembourg' },\n  '353': { iso2: 'IE', name: 'Ireland' },\n  '354': { iso2: 'IS', name: 'Iceland' },\n  '355': { iso2: 'AL', name: 'Albania' },\n  '356': { iso2: 'MT', name: 'Malta' },\n  '357': { iso2: 'CY', name: 'Cyprus' },\n  '358': { iso2: 'FI', name: 'Finland' },\n  '359': { iso2: 'BG', name: 'Bulgaria' },\n  '370': { iso2: 'LT', name: 'Lithuania' },\n  '371': { iso2: 'LV', name: 'Latvia' },\n  '372': { iso2: 'EE', name: 'Estonia' },\n  '373': { iso2: 'MD', name: 'Moldova' },\n  '374': { iso2: 'AM', name: 'Armenia' },\n  '375': { iso2: 'BY', name: 'Belarus' },\n  '376': { iso2: 'AD', name: 'Andorra' },\n  '377': { iso2: 'MC', name: 'Monaco' },\n  '378': { iso2: 'SM', name: 'San Marino' },\n  '379': { iso2: 'VA', name: 'Vatican City' },\n  '380': { iso2: 'UA', name: 'Ukraine' },\n  '381': { iso2: 'RS', name: 'Serbia' },\n  '382': { iso2: 'ME', name: 'Montenegro' },\n  '383': { iso2: 'XK', name: 'Kosovo' },\n  '385': { iso2: 'HR', name: 'Croatia' },\n  '386': { iso2: 'SI', name: 'Slovenia' },\n  '387': { iso2: 'BA', name: 'Bosnia & Herzegovina' },\n  '389': { iso2: 'MK', name: 'North Macedonia' },\n  '420': { iso2: 'CZ', name: 'Czech Republic' },\n  '421': { iso2: 'SK', name: 'Slovakia' },\n  '423': { iso2: 'LI', name: 'Liechtenstein' },\n\n  // --- Americas (Central & South) ---\n  '52':  { iso2: 'MX', name: 'Mexico' },\n  '55':  { iso2: 'BR', name: 'Brazil' },\n  '54':  { iso2: 'AR', name: 'Argentina' },\n  '57':  { iso2: 'CO', name: 'Colombia' },\n  '56':  { iso2: 'CL', name: 'Chile' },\n  '51':  { iso2: 'PE', name: 'Peru' },\n  '58':  { iso2: 'VE', name: 'Venezuela' },\n  '53':  { iso2: 'CU', name: 'Cuba' },\n  '591': { iso2: 'BO', name: 'Bolivia' },\n  '592': { iso2: 'GY', name: 'Guyana' },\n  '593': { iso2: 'EC', name: 'Ecuador' },\n  '595': { iso2: 'PY', name: 'Paraguay' },\n  '597': { iso2: 'SR', name: 'Suriname' },\n  '598': { iso2: 'UY', name: 'Uruguay' },\n  '500': { iso2: 'FK', name: 'Falkland Islands' },\n  '501': { iso2: 'BZ', name: 'Belize' },\n  '502': { iso2: 'GT', name: 'Guatemala' },\n  '503': { iso2: 'SV', name: 'El Salvador' },\n  '504': { iso2: 'HN', name: 'Honduras' },\n  '505': { iso2: 'NI', name: 'Nicaragua' },\n  '506': { iso2: 'CR', name: 'Costa Rica' },\n  '507': { iso2: 'PA', name: 'Panama' },\n  '508': { iso2: 'PM', name: 'Saint Pierre & Miquelon' },\n  '509': { iso2: 'HT', name: 'Haiti' },\n\n  // --- Asia Pacific & Oceania ---\n  '61':  { iso2: 'AU', name: 'Australia' },\n  '64':  { iso2: 'NZ', name: 'New Zealand' },\n  '62':  { iso2: 'ID', name: 'Indonesia' },\n  '60':  { iso2: 'MY', name: 'Malaysia' },\n  '65':  { iso2: 'SG', name: 'Singapore' },\n  '66':  { iso2: 'TH', name: 'Thailand' },\n  '63':  { iso2: 'PH', name: 'Philippines' },\n  '81':  { iso2: 'JP', name: 'Japan' },\n  '82':  { iso2: 'KR', name: 'South Korea' },\n  '86':  { iso2: 'CN', name: 'China' },\n  '84':  { iso2: 'VN', name: 'Vietnam' },\n  '886': { iso2: 'TW', name: 'Taiwan' },\n  '852': { iso2: 'HK', name: 'Hong Kong' },\n  '853': { iso2: 'MO', name: 'Macau' },\n  '855': { iso2: 'KH', name: 'Cambodia' },\n  '856': { iso2: 'LA', name: 'Laos' },\n  '880': { iso2: 'BD', name: 'Bangladesh' },\n  '91':  { iso2: 'IN', name: 'India' },\n  '92':  { iso2: 'PK', name: 'Pakistan' },\n  '93':  { iso2: 'AF', name: 'Afghanistan' },\n  '94':  { iso2: 'LK', name: 'Sri Lanka' },\n  '95':  { iso2: 'MM', name: 'Myanmar' },\n  '960': { iso2: 'MV', name: 'Maldives' },\n  '975': { iso2: 'BT', name: 'Bhutan' },\n  '976': { iso2: 'MN', name: 'Mongolia' },\n  '977': { iso2: 'NP', name: 'Nepal' },\n  '992': { iso2: 'TJ', name: 'Tajikistan' },\n  '993': { iso2: 'TM', name: 'Turkmenistan' },\n  '994': { iso2: 'AZ', name: 'Azerbaijan' },\n  '995': { iso2: 'GE', name: 'Georgia' },\n  '996': { iso2: 'KG', name: 'Kyrgyzstan' },\n  '998': { iso2: 'UZ', name: 'Uzbekistan' },\n  \n  // --- Russia / Kazakhstan ---\n  '7':   { iso2: 'RU', name: 'Russia/Kazakhstan' },\n\n  // --- Oceania Small Islands ---\n  '670': { iso2: 'TL', name: 'Timor-Leste' },\n  '673': { iso2: 'BN', name: 'Brunei' },\n  '674': { iso2: 'NR', name: 'Nauru' },\n  '675': { iso2: 'PG', name: 'Papua New Guinea' },\n  '676': { iso2: 'TO', name: 'Tonga' },\n  '677': { iso2: 'SB', name: 'Solomon Islands' },\n  '678': { iso2: 'VU', name: 'Vanuatu' },\n  '679': { iso2: 'FJ', name: 'Fiji' },\n  '680': { iso2: 'PW', name: 'Palau' },\n  '681': { iso2: 'WF', name: 'Wallis & Futuna' },\n  '682': { iso2: 'CK', name: 'Cook Islands' },\n  '683': { iso2: 'NU', name: 'Niue' },\n  '685': { iso2: 'WS', name: 'Samoa' },\n  '686': { iso2: 'KI', name: 'Kiribati' },\n  '687': { iso2: 'NC', name: 'New Caledonia' },\n  '688': { iso2: 'TV', name: 'Tuvalu' },\n  '689': { iso2: 'PF', name: 'French Polynesia' },\n  '690': { iso2: 'TK', name: 'Tokelau' },\n  '691': { iso2: 'FM', name: 'Micronesia' },\n  '692': { iso2: 'MH', name: 'Marshall Islands' },\n};\n\nfunction normalizePhone(raw) {\n  if (raw == null) return '';\n  let s = String(raw).trim();\n  s = s.replace(/^p:\\s*/i, ''); // Remove \"p:\" prefix if present\n  if (s.startsWith('00')) s = '+' + s.slice(2);\n  s = s.replace(/[^\\d+]/g, '');\n  if (!s.startsWith('+') && s.length > 0) s = '+' + s;\n  return s;\n}\n\nfunction detectCountryFromPhone(normalizedPhone) {\n  if (!normalizedPhone || !normalizedPhone.startsWith('+')) return null;\n  const digits = normalizedPhone.slice(1);\n  const codes = Object.keys(countryCallingCodeMap).sort((a, b) => b.length - a.length);\n  for (const code of codes) {\n    if (digits.startsWith(code)) {\n      const info = countryCallingCodeMap[code];\n      return { callingCode: code, iso2: info.iso2, name: info.name };\n    }\n  }\n  return null;\n}\n\nconst newItems = [];\nconst items = $input.all(); \n\nfor (const item of items) {\n  const row = item.json || {};\n\n  // --- MAPPING ---\n  \n  // 1. Full Name\n  const fullName = ((row[\"full_name\"] ?? \"\") + \"\").trim();\n  \n  // 2. Phone Number (Kept as is: using 'phone_number' column)\n  let rawPhone = ((row[\"phone_number\"] ?? \"\") + \"\").trim();\n\n  // 3. Email (Left empty as column is missing)\n  const email = \"\"; \n\n  const crmStatus = ((row.crm_status ?? \"\") + \"\").toLowerCase().trim();\n  \n  // --- DESCRIPTION FIELDS ---\n  const q_interest = ((row[\"هل_أنت_مهتم_بشراء_عقار_حالياً؟\"] ?? \"\") + \"\").trim();\n  const q_job      = ((row[\"job_title\"] ?? \"\") + \"\").trim();\n  \n  // >> Keeping 'رقم_الواتساب' for the description\n  const q_wa       = ((row[\"رقم_الواتساب\"] ?? \"\") + \"\").trim(); \n  \n  // BASIC FILTERS\n  if (!fullName) continue; // Skip if no name\n  if (!rawPhone) continue; // Skip if no phone\n  if (crmStatus === 'sent') continue; // Skip if already sent\n\n  // PHONE NORMALIZATION (Required for CRM)\n  const normalizedPhone = normalizePhone(rawPhone);\n  if (!normalizedPhone || normalizedPhone.length < 8) continue; \n\n  // COUNTRY DETECTION\n  const country = detectCountryFromPhone(normalizedPhone);\n  const phone_country_iso = country ? country.iso2 : 'EG'; // Default to EG\n\n  // BUILD DESCRIPTION\n  const descParts = [];\n  if (q_interest) descParts.push(`هل أنت مهتم بشراء عقار حالياً؟: ${q_interest}`);\n  if (q_job)      descParts.push(`job_title: ${q_job}`);\n  \n  // >> Adding WhatsApp Number to Description\n  if (q_wa)       descParts.push(`رقم الواتساب: ${q_wa}`);\n  \n  if (row.platform) descParts.push(`Platform: ${row.platform}`);\n  \n  const description = descParts.join(\" | \");\n\n  newItems.push({\n    json: {\n      ...row,\n      full_name: fullName,\n      phone_number: normalizedPhone,\n      email: email, \n      phone_country_iso,\n      description: description,\n      row_number: row.row_number\n    },\n  });\n}\n\nreturn newItems;"
+      },
+      "name": "Filter New Leads Ramadan Offer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        -800
+      ],
+      "id": "f8630077-8284-4565-907e-72f8d7cbf616"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/16FlWXocIAWy-wuZeQbhk9kuz8MoYrB8M7_JT_q4Yf14/edit?fbclid=IwY2xjawQQ_i5leHRuA2FlbQIxMABicmlkETExd0NuT1llbkphczZGcldVc3J0YwZhcHBfaWQPNTE0NzcxNTY5MjI4MDYxAAEe26gdcSFvRucbMUIYtD00bLDDfZYQdTVUUy4AOUOQkwdhYHa8tzlv61ZMkOg_aem_a7062j5I_l6kqJmN4b0c2A&gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 358550238,
+          "mode": "list",
+          "cachedResultName": "Copy of 27-08-2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FlWXocIAWy-wuZeQbhk9kuz8MoYrB8M7_JT_q4Yf14/edit#gid=358550238"
+        },
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "detectAutomatically"
+            }
+          }
+        }
+      },
+      "name": "Get Rows from Ramadan Offer price",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        -368,
+        -992
+      ],
+      "id": "359cee9e-373b-4612-b110-64ee4dbba9e4",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/oauth/token",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "password"
+            },
+            {
+              "name": "client_id",
+              "value": "2"
+            },
+            {
+              "name": "client_secret",
+              "value": "uDwILiJrCa689YTM11XYSjeINGN3utbhqeq9Skt2"
+            },
+            {
+              "name": "username",
+              "value": "omar.rateb@sakinahegypt.com"
+            },
+            {
+              "name": "password",
+              "value": "0m@rh@teM1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Get CRM Token8",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        80,
+        -992
+      ],
+      "id": "0e70c702-c734-4773-a2b8-11d588d781c5"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/api/v1/lead_generation/web_form_routings/storeLead",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            },
+            {
+              "name": "authorization",
+              "value": "={{('Bearer ' + $node[\"Get CRM Token8\"].json[\"access_token\"]).replace(/\\r?\\n|\\r/g, '').trim()}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"title\": \"\",\n  \"first_name\": \"{{ $('Filter New Leads Ramadan Offer1').item.json.full_name.split(' ')[0] }}\",\n  \"middle_name\": \"\",\n  \"last_name\": \"{{ $('Filter New Leads Ramadan Offer1').item.json.full_name.split(' ').slice(1).join(' ') }}\",\n  \"full_name\": \"{{ $('Filter New Leads Ramadan Offer1').item.json.full_name }}\",\n  \n  \"description\": \"{{ $('Filter New Leads Ramadan Offer1').item.json.description }}\",\n\n  \"company\": \"\",\n  \"address\": \"\",\n  \"zip_code\": \"\",\n\n  \"phones\": [\n    {\n      \"phone\": \"{{ $('Filter New Leads Ramadan Offer1').item.json.phone_number.replace(/[^0-9]/g, '') }}\",\n      \"country_code\": \"{{ $('Filter New Leads Ramadan Offer1').item.json.phone_country_iso || 'EG' }}\"\n    }\n  ],\n\n  \"social_accounts\": [\n    {\n      \"social_account\": \"{{ $('Filter New Leads Ramadan Offer1').item.json.email }}\",\n      \"account_type_id\": 22\n    }\n  ],\n  \n  \"form_id\": \"{{ $('Filter New Leads Ramadan Offer1').item.json.form_id || '' }}\"\n}",
+        "options": {}
+      },
+      "name": "Store Lead in 8x8",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        304,
+        -992
+      ],
+      "id": "66538d17-50e7-44c5-a496-64f453096e52",
+      "executeOnce": false,
+      "alwaysOutputData": false,
+      "retryOnFail": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/16FlWXocIAWy-wuZeQbhk9kuz8MoYrB8M7_JT_q4Yf14/edit?fbclid=IwY2xjawQQ_i5leHRuA2FlbQIxMABicmlkETExd0NuT1llbkphczZGcldVc3J0YwZhcHBfaWQPNTE0NzcxNTY5MjI4MDYxAAEe26gdcSFvRucbMUIYtD00bLDDfZYQdTVUUy4AOUOQkwdhYHa8tzlv61ZMkOg_aem_a7062j5I_l6kqJmN4b0c2A&gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 358550238,
+          "mode": "list",
+          "cachedResultName": "Copy of 27-08-2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FlWXocIAWy-wuZeQbhk9kuz8MoYrB8M7_JT_q4Yf14/edit#gid=358550238"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Filter New Leads Ramadan Offer1').item.json.row_number }}",
+            "crm_status": "Sent"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_time",
+              "displayName": "created_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_id",
+              "displayName": "ad_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_name",
+              "displayName": "ad_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset_id",
+              "displayName": "adset_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset_name",
+              "displayName": "adset_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_id",
+              "displayName": "campaign_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_name",
+              "displayName": "campaign_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_id",
+              "displayName": "form_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_name",
+              "displayName": "form_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_organic",
+              "displayName": "is_organic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "platform",
+              "displayName": "platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "هل_تبحث_عن_وحدة_جاهزة_للاستلام_في_التجمع_الخامس؟",
+              "displayName": "هل_تبحث_عن_وحدة_جاهزة_للاستلام_في_التجمع_الخامس؟",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "phone_number",
+              "displayName": "phone_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_status",
+              "displayName": "lead_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wa_status",
+              "displayName": "wa_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "crm_status",
+              "displayName": "crm_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        528,
+        -992
+      ],
+      "id": "6bea1a98-f315-4878-a5d6-207fa8603c59",
+      "name": "Update row in Seraya Lead jan 2026 - Youssef vid3",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Filter new leads and normalize phone + country detection\n * Updated for Arabic Headers (E143 Campaign) + Email Fix\n */\n\nconst countryCallingCodeMap = {\n  // --- MENA & Current List (Kept) ---\n  '20':  { iso2: 'EG', name: 'Egypt' },\n  '212': { iso2: 'MA', name: 'Morocco' },\n  '213': { iso2: 'DZ', name: 'Algeria' },\n  '216': { iso2: 'TN', name: 'Tunisia' },\n  '218': { iso2: 'LY', name: 'Libya' },\n  '249': { iso2: 'SD', name: 'Sudan' },\n  '965': { iso2: 'KW', name: 'Kuwait' },\n  '966': { iso2: 'SA', name: 'Saudi Arabia' },\n  '967': { iso2: 'YE', name: 'Yemen' },\n  '968': { iso2: 'OM', name: 'Oman' },\n  '971': { iso2: 'AE', name: 'UAE' },\n  '964': { iso2: 'IQ', name: 'Iraq' },\n  '962': { iso2: 'JO', name: 'Jordan' },\n  '963': { iso2: 'SY', name: 'Syria' },\n  '974': { iso2: 'QA', name: 'Qatar' },\n  '973': { iso2: 'BH', name: 'Bahrain' },\n  '961': { iso2: 'LB', name: 'Lebanon' },\n  '970': { iso2: 'PS', name: 'Palestine' },\n  '972': { iso2: 'IL', name: 'Israel' },\n  '90':  { iso2: 'TR', name: 'Turkey' },\n  '98':  { iso2: 'IR', name: 'Iran' },\n\n  // --- North America (NANP) ---\n  '1':   { iso2: 'US', name: 'USA/Canada' }, \n  // Note: Most Caribbean nations use +1xxx. If you need specific islands (e.g. Jamaica +1876), add them here as 4-digit keys.\n\n  // --- Africa (Rest of) ---\n  '27':  { iso2: 'ZA', name: 'South Africa' },\n  '234': { iso2: 'NG', name: 'Nigeria' },\n  '254': { iso2: 'KE', name: 'Kenya' },\n  '251': { iso2: 'ET', name: 'Ethiopia' },\n  '233': { iso2: 'GH', name: 'Ghana' },\n  '225': { iso2: 'CI', name: 'Ivory Coast' },\n  '256': { iso2: 'UG', name: 'Uganda' },\n  '255': { iso2: 'TZ', name: 'Tanzania' },\n  '221': { iso2: 'SN', name: 'Senegal' },\n  '237': { iso2: 'CM', name: 'Cameroon' },\n  '260': { iso2: 'ZM', name: 'Zambia' },\n  '263': { iso2: 'ZW', name: 'Zimbabwe' },\n  '261': { iso2: 'MG', name: 'Madagascar' },\n  '244': { iso2: 'AO', name: 'Angola' },\n  '230': { iso2: 'MU', name: 'Mauritius' },\n  '241': { iso2: 'GA', name: 'Gabon' },\n  '220': { iso2: 'GM', name: 'Gambia' },\n  '222': { iso2: 'MR', name: 'Mauritania' },\n  '223': { iso2: 'ML', name: 'Mali' },\n  '224': { iso2: 'GN', name: 'Guinea' },\n  '226': { iso2: 'BF', name: 'Burkina Faso' },\n  '227': { iso2: 'NE', name: 'Niger' },\n  '228': { iso2: 'TG', name: 'Togo' },\n  '229': { iso2: 'BJ', name: 'Benin' },\n  '231': { iso2: 'LR', name: 'Liberia' },\n  '232': { iso2: 'SL', name: 'Sierra Leone' },\n  '235': { iso2: 'TD', name: 'Chad' },\n  '236': { iso2: 'CF', name: 'Central African Republic' },\n  '238': { iso2: 'CV', name: 'Cape Verde' },\n  '239': { iso2: 'ST', name: 'Sao Tome & Principe' },\n  '240': { iso2: 'GQ', name: 'Equatorial Guinea' },\n  '242': { iso2: 'CG', name: 'Congo - Brazzaville' },\n  '243': { iso2: 'CD', name: 'Congo - Kinshasa' },\n  '245': { iso2: 'GW', name: 'Guinea-Bissau' },\n  '246': { iso2: 'IO', name: 'British Indian Ocean Territory' },\n  '248': { iso2: 'SC', name: 'Seychelles' },\n  '250': { iso2: 'RW', name: 'Rwanda' },\n  '252': { iso2: 'SO', name: 'Somalia' },\n  '253': { iso2: 'DJ', name: 'Djibouti' },\n  '257': { iso2: 'BI', name: 'Burundi' },\n  '258': { iso2: 'MZ', name: 'Mozambique' },\n  '262': { iso2: 'RE', name: 'Reunion / Mayotte' },\n  '264': { iso2: 'NA', name: 'Namibia' },\n  '265': { iso2: 'MW', name: 'Malawi' },\n  '266': { iso2: 'LS', name: 'Lesotho' },\n  '267': { iso2: 'BW', name: 'Botswana' },\n  '268': { iso2: 'SZ', name: 'Eswatini' },\n  '269': { iso2: 'KM', name: 'Comoros' },\n  '290': { iso2: 'SH', name: 'Saint Helena' },\n  '291': { iso2: 'ER', name: 'Eritrea' },\n  '297': { iso2: 'AW', name: 'Aruba' },\n  '298': { iso2: 'FO', name: 'Faroe Islands' },\n  '299': { iso2: 'GL', name: 'Greenland' },\n\n  // --- Europe ---\n  '44':  { iso2: 'GB', name: 'United Kingdom' },\n  '33':  { iso2: 'FR', name: 'France' },\n  '49':  { iso2: 'DE', name: 'Germany' },\n  '39':  { iso2: 'IT', name: 'Italy' },\n  '34':  { iso2: 'ES', name: 'Spain' },\n  '30':  { iso2: 'GR', name: 'Greece' },\n  '31':  { iso2: 'NL', name: 'Netherlands' },\n  '32':  { iso2: 'BE', name: 'Belgium' },\n  '36':  { iso2: 'HU', name: 'Hungary' },\n  '40':  { iso2: 'RO', name: 'Romania' },\n  '41':  { iso2: 'CH', name: 'Switzerland' },\n  '43':  { iso2: 'AT', name: 'Austria' },\n  '45':  { iso2: 'DK', name: 'Denmark' },\n  '46':  { iso2: 'SE', name: 'Sweden' },\n  '47':  { iso2: 'NO', name: 'Norway' },\n  '48':  { iso2: 'PL', name: 'Poland' },\n  '350': { iso2: 'GI', name: 'Gibraltar' },\n  '351': { iso2: 'PT', name: 'Portugal' },\n  '352': { iso2: 'LU', name: 'Luxembourg' },\n  '353': { iso2: 'IE', name: 'Ireland' },\n  '354': { iso2: 'IS', name: 'Iceland' },\n  '355': { iso2: 'AL', name: 'Albania' },\n  '356': { iso2: 'MT', name: 'Malta' },\n  '357': { iso2: 'CY', name: 'Cyprus' },\n  '358': { iso2: 'FI', name: 'Finland' },\n  '359': { iso2: 'BG', name: 'Bulgaria' },\n  '370': { iso2: 'LT', name: 'Lithuania' },\n  '371': { iso2: 'LV', name: 'Latvia' },\n  '372': { iso2: 'EE', name: 'Estonia' },\n  '373': { iso2: 'MD', name: 'Moldova' },\n  '374': { iso2: 'AM', name: 'Armenia' },\n  '375': { iso2: 'BY', name: 'Belarus' },\n  '376': { iso2: 'AD', name: 'Andorra' },\n  '377': { iso2: 'MC', name: 'Monaco' },\n  '378': { iso2: 'SM', name: 'San Marino' },\n  '379': { iso2: 'VA', name: 'Vatican City' },\n  '380': { iso2: 'UA', name: 'Ukraine' },\n  '381': { iso2: 'RS', name: 'Serbia' },\n  '382': { iso2: 'ME', name: 'Montenegro' },\n  '383': { iso2: 'XK', name: 'Kosovo' },\n  '385': { iso2: 'HR', name: 'Croatia' },\n  '386': { iso2: 'SI', name: 'Slovenia' },\n  '387': { iso2: 'BA', name: 'Bosnia & Herzegovina' },\n  '389': { iso2: 'MK', name: 'North Macedonia' },\n  '420': { iso2: 'CZ', name: 'Czech Republic' },\n  '421': { iso2: 'SK', name: 'Slovakia' },\n  '423': { iso2: 'LI', name: 'Liechtenstein' },\n\n  // --- Americas (Central & South) ---\n  '52':  { iso2: 'MX', name: 'Mexico' },\n  '55':  { iso2: 'BR', name: 'Brazil' },\n  '54':  { iso2: 'AR', name: 'Argentina' },\n  '57':  { iso2: 'CO', name: 'Colombia' },\n  '56':  { iso2: 'CL', name: 'Chile' },\n  '51':  { iso2: 'PE', name: 'Peru' },\n  '58':  { iso2: 'VE', name: 'Venezuela' },\n  '53':  { iso2: 'CU', name: 'Cuba' },\n  '591': { iso2: 'BO', name: 'Bolivia' },\n  '592': { iso2: 'GY', name: 'Guyana' },\n  '593': { iso2: 'EC', name: 'Ecuador' },\n  '595': { iso2: 'PY', name: 'Paraguay' },\n  '597': { iso2: 'SR', name: 'Suriname' },\n  '598': { iso2: 'UY', name: 'Uruguay' },\n  '500': { iso2: 'FK', name: 'Falkland Islands' },\n  '501': { iso2: 'BZ', name: 'Belize' },\n  '502': { iso2: 'GT', name: 'Guatemala' },\n  '503': { iso2: 'SV', name: 'El Salvador' },\n  '504': { iso2: 'HN', name: 'Honduras' },\n  '505': { iso2: 'NI', name: 'Nicaragua' },\n  '506': { iso2: 'CR', name: 'Costa Rica' },\n  '507': { iso2: 'PA', name: 'Panama' },\n  '508': { iso2: 'PM', name: 'Saint Pierre & Miquelon' },\n  '509': { iso2: 'HT', name: 'Haiti' },\n\n  // --- Asia Pacific & Oceania ---\n  '61':  { iso2: 'AU', name: 'Australia' },\n  '64':  { iso2: 'NZ', name: 'New Zealand' },\n  '62':  { iso2: 'ID', name: 'Indonesia' },\n  '60':  { iso2: 'MY', name: 'Malaysia' },\n  '65':  { iso2: 'SG', name: 'Singapore' },\n  '66':  { iso2: 'TH', name: 'Thailand' },\n  '63':  { iso2: 'PH', name: 'Philippines' },\n  '81':  { iso2: 'JP', name: 'Japan' },\n  '82':  { iso2: 'KR', name: 'South Korea' },\n  '86':  { iso2: 'CN', name: 'China' },\n  '84':  { iso2: 'VN', name: 'Vietnam' },\n  '886': { iso2: 'TW', name: 'Taiwan' },\n  '852': { iso2: 'HK', name: 'Hong Kong' },\n  '853': { iso2: 'MO', name: 'Macau' },\n  '855': { iso2: 'KH', name: 'Cambodia' },\n  '856': { iso2: 'LA', name: 'Laos' },\n  '880': { iso2: 'BD', name: 'Bangladesh' },\n  '91':  { iso2: 'IN', name: 'India' },\n  '92':  { iso2: 'PK', name: 'Pakistan' },\n  '93':  { iso2: 'AF', name: 'Afghanistan' },\n  '94':  { iso2: 'LK', name: 'Sri Lanka' },\n  '95':  { iso2: 'MM', name: 'Myanmar' },\n  '960': { iso2: 'MV', name: 'Maldives' },\n  '975': { iso2: 'BT', name: 'Bhutan' },\n  '976': { iso2: 'MN', name: 'Mongolia' },\n  '977': { iso2: 'NP', name: 'Nepal' },\n  '992': { iso2: 'TJ', name: 'Tajikistan' },\n  '993': { iso2: 'TM', name: 'Turkmenistan' },\n  '994': { iso2: 'AZ', name: 'Azerbaijan' },\n  '995': { iso2: 'GE', name: 'Georgia' },\n  '996': { iso2: 'KG', name: 'Kyrgyzstan' },\n  '998': { iso2: 'UZ', name: 'Uzbekistan' },\n  \n  // --- Russia / Kazakhstan ---\n  '7':   { iso2: 'RU', name: 'Russia/Kazakhstan' },\n\n  // --- Oceania Small Islands ---\n  '670': { iso2: 'TL', name: 'Timor-Leste' },\n  '673': { iso2: 'BN', name: 'Brunei' },\n  '674': { iso2: 'NR', name: 'Nauru' },\n  '675': { iso2: 'PG', name: 'Papua New Guinea' },\n  '676': { iso2: 'TO', name: 'Tonga' },\n  '677': { iso2: 'SB', name: 'Solomon Islands' },\n  '678': { iso2: 'VU', name: 'Vanuatu' },\n  '679': { iso2: 'FJ', name: 'Fiji' },\n  '680': { iso2: 'PW', name: 'Palau' },\n  '681': { iso2: 'WF', name: 'Wallis & Futuna' },\n  '682': { iso2: 'CK', name: 'Cook Islands' },\n  '683': { iso2: 'NU', name: 'Niue' },\n  '685': { iso2: 'WS', name: 'Samoa' },\n  '686': { iso2: 'KI', name: 'Kiribati' },\n  '687': { iso2: 'NC', name: 'New Caledonia' },\n  '688': { iso2: 'TV', name: 'Tuvalu' },\n  '689': { iso2: 'PF', name: 'French Polynesia' },\n  '690': { iso2: 'TK', name: 'Tokelau' },\n  '691': { iso2: 'FM', name: 'Micronesia' },\n  '692': { iso2: 'MH', name: 'Marshall Islands' },\n};\n\nfunction normalizePhone(raw) {\n  if (raw == null) return '';\n  let s = String(raw).trim();\n  s = s.replace(/^p:\\s*/i, ''); // Remove \"p:\" prefix if present\n  if (s.startsWith('00')) s = '+' + s.slice(2);\n  s = s.replace(/[^\\d+]/g, '');\n  if (!s.startsWith('+') && s.length > 0) s = '+' + s;\n  return s;\n}\n\nfunction detectCountryFromPhone(normalizedPhone) {\n  if (!normalizedPhone || !normalizedPhone.startsWith('+')) return null;\n  const digits = normalizedPhone.slice(1);\n  const codes = Object.keys(countryCallingCodeMap).sort((a, b) => b.length - a.length);\n  for (const code of codes) {\n    if (digits.startsWith(code)) {\n      const info = countryCallingCodeMap[code];\n      return { callingCode: code, iso2: info.iso2, name: info.name };\n    }\n  }\n  return null;\n}\n\nconst newItems = [];\nconst items = $input.all(); \n\nfor (const item of items) {\n  const row = item.json || {};\n\n  // --- MAPPING ---\n  \n  // 1. Full Name\n  const fullName = ((row[\"full_name\"] ?? \"\") + \"\").trim();\n  \n  // 2. Phone Number (Kept as is: using 'phone_number' column)\n  let rawPhone = ((row[\"phone_number\"] ?? \"\") + \"\").trim();\n\n  // 3. Email (Left empty as column is missing)\n  const email = \"\"; \n\n  const crmStatus = ((row.crm_status ?? \"\") + \"\").toLowerCase().trim();\n  \n  // --- DESCRIPTION FIELDS ---\n  const q_interest = ((row[\"هل_أنت_مهتم_بشراء_عقار_حالياً؟\"] ?? \"\") + \"\").trim();\n  const q_job      = ((row[\"job_title\"] ?? \"\") + \"\").trim();\n  \n  // >> Keeping 'رقم_الواتساب' for the description\n  const q_wa       = ((row[\"رقم_الواتساب\"] ?? \"\") + \"\").trim(); \n  \n  // BASIC FILTERS\n  if (!fullName) continue; // Skip if no name\n  if (!rawPhone) continue; // Skip if no phone\n  if (crmStatus === 'sent') continue; // Skip if already sent\n\n  // PHONE NORMALIZATION (Required for CRM)\n  const normalizedPhone = normalizePhone(rawPhone);\n  if (!normalizedPhone || normalizedPhone.length < 8) continue; \n\n  // COUNTRY DETECTION\n  const country = detectCountryFromPhone(normalizedPhone);\n  const phone_country_iso = country ? country.iso2 : 'EG'; // Default to EG\n\n  // BUILD DESCRIPTION\n  const descParts = [];\n  if (q_interest) descParts.push(`هل أنت مهتم بشراء عقار حالياً؟: ${q_interest}`);\n  if (q_job)      descParts.push(`job_title: ${q_job}`);\n  \n  // >> Adding WhatsApp Number to Description\n  if (q_wa)       descParts.push(`رقم الواتساب: ${q_wa}`);\n  \n  if (row.platform) descParts.push(`Platform: ${row.platform}`);\n  \n  const description = descParts.join(\" | \");\n\n  newItems.push({\n    json: {\n      ...row,\n      full_name: fullName,\n      phone_number: normalizedPhone,\n      email: email, \n      phone_country_iso,\n      description: description,\n      row_number: row.row_number\n    },\n  });\n}\n\nreturn newItems;"
+      },
+      "name": "Filter New Leads Ramadan Offer1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        -992
+      ],
+      "id": "342abd02-37a1-4257-9862-675c9d4125ea"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/oauth/token",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "password"
+            },
+            {
+              "name": "client_id",
+              "value": "2"
+            },
+            {
+              "name": "client_secret",
+              "value": "uDwILiJrCa689YTM11XYSjeINGN3utbhqeq9Skt2"
+            },
+            {
+              "name": "username",
+              "value": "omar.rateb@sakinahegypt.com"
+            },
+            {
+              "name": "password",
+              "value": "0m@rh@teM1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Get CRM Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        80,
+        -1168
+      ],
+      "id": "0fea3a78-2ec9-4fdb-a998-97807136089a"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/api/v1/lead_generation/web_form_routings/storeLead",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            },
+            {
+              "name": "authorization",
+              "value": "={{('Bearer ' + $node[\"Get CRM Token\"].json[\"access_token\"]).replace(/\\r?\\n|\\r/g, '').trim()}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"title\": \"\",\n  \"first_name\": \"{{ $('Filter New Leads Liora June Lead KSA').item.json.full_name.split(' ')[0] }}\",\n  \"middle_name\": \"\",\n  \"last_name\": \"{{ $('Filter New Leads Liora June Lead KSA').item.json.full_name.split(' ').slice(1).join(' ') }}\",\n  \"full_name\": \"{{ $('Filter New Leads Liora June Lead KSA').item.json.full_name }}\",\n  \n  \"description\": \"{{ $('Filter New Leads Liora June Lead KSA').item.json.description }}\",\n\n  \"company\": \"\",\n  \"address\": \"\",\n  \"zip_code\": \"\",\n\n  \"phones\": [\n    {\n      \"phone\": \"{{ $('Filter New Leads Liora June Lead KSA').item.json.phone_number.replace(/[^0-9]/g, '') }}\",\n      \"country_code\": \"{{ $('Filter New Leads Liora June Lead KSA').item.json.phone_country_iso || 'EG' }}\"\n    }\n  ],\n\n  \"social_accounts\": [\n    {\n      \"social_account\": \"{{ $('Filter New Leads Liora June Lead KSA').item.json.email }}\",\n      \"account_type_id\": 22\n    }\n  ],\n  \n  \"form_id\": \"{{ $('Filter New Leads Liora June Lead KSA').item.json.form_id || '' }}\"\n}",
+        "options": {}
+      },
+      "name": "Store Lead in 8x",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        304,
+        -1168
+      ],
+      "id": "0fdb328b-b74e-4aba-9bf2-bc1390b60032",
+      "executeOnce": false,
+      "alwaysOutputData": false,
+      "retryOnFail": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/10tmtcXimZtt0K5fp8-jS5-rJ6W30zF_W8Iq76KZbHe0/edit?gid=897225964#gid=897225964",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 897225964,
+          "mode": "list",
+          "cachedResultName": "Liora June Lead KSA",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10tmtcXimZtt0K5fp8-jS5-rJ6W30zF_W8Iq76KZbHe0/edit#gid=897225964"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Filter New Leads Liora June Lead KSA').item.json.row_number }}",
+            "crm_status": "sent"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_time",
+              "displayName": "created_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_id",
+              "displayName": "ad_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_name",
+              "displayName": "ad_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset_id",
+              "displayName": "adset_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset_name",
+              "displayName": "adset_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_id",
+              "displayName": "campaign_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_name",
+              "displayName": "campaign_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_id",
+              "displayName": "form_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_name",
+              "displayName": "form_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_organic",
+              "displayName": "is_organic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "platform",
+              "displayName": "platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "هل_أنت_مهتم_بشراء_عقار_حالياً؟",
+              "displayName": "هل_أنت_مهتم_بشراء_عقار_حالياً؟",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "رقم_الواتساب",
+              "displayName": "رقم_الواتساب",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "job_title",
+              "displayName": "job_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone_number",
+              "displayName": "phone_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_status",
+              "displayName": "lead_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wa_status",
+              "displayName": "wa_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "crm_status",
+              "displayName": "crm_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        528,
+        -1168
+      ],
+      "id": "8272e4b7-efe3-42d3-a966-abea06a0a5e1",
+      "name": "Update row in Seraya Lead jan 2026 - Youssef vid",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/10tmtcXimZtt0K5fp8-jS5-rJ6W30zF_W8Iq76KZbHe0/edit?gid=897225964#gid=897225964",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 897225964,
+          "mode": "list",
+          "cachedResultName": "Liora June Lead KSA",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10tmtcXimZtt0K5fp8-jS5-rJ6W30zF_W8Iq76KZbHe0/edit#gid=897225964"
+        },
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "detectAutomatically"
+            }
+          }
+        }
+      },
+      "name": "Get Rows from Liora June Lead KSA",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        -368,
+        -1168
+      ],
+      "id": "d238a7d6-995a-4f88-9d29-7392b1fbdc32",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Filter new leads and normalize phone + country detection\n * Updated for Arabic Headers (E143 Campaign) + Email Fix\n */\n\nconst countryCallingCodeMap = {\n  // --- MENA & Current List (Kept) ---\n  '20':  { iso2: 'EG', name: 'Egypt' },\n  '212': { iso2: 'MA', name: 'Morocco' },\n  '213': { iso2: 'DZ', name: 'Algeria' },\n  '216': { iso2: 'TN', name: 'Tunisia' },\n  '218': { iso2: 'LY', name: 'Libya' },\n  '249': { iso2: 'SD', name: 'Sudan' },\n  '965': { iso2: 'KW', name: 'Kuwait' },\n  '966': { iso2: 'SA', name: 'Saudi Arabia' },\n  '967': { iso2: 'YE', name: 'Yemen' },\n  '968': { iso2: 'OM', name: 'Oman' },\n  '971': { iso2: 'AE', name: 'UAE' },\n  '964': { iso2: 'IQ', name: 'Iraq' },\n  '962': { iso2: 'JO', name: 'Jordan' },\n  '963': { iso2: 'SY', name: 'Syria' },\n  '974': { iso2: 'QA', name: 'Qatar' },\n  '973': { iso2: 'BH', name: 'Bahrain' },\n  '961': { iso2: 'LB', name: 'Lebanon' },\n  '970': { iso2: 'PS', name: 'Palestine' },\n  '972': { iso2: 'IL', name: 'Israel' },\n  '90':  { iso2: 'TR', name: 'Turkey' },\n  '98':  { iso2: 'IR', name: 'Iran' },\n\n  // --- North America (NANP) ---\n  '1':   { iso2: 'US', name: 'USA/Canada' }, \n  // Note: Most Caribbean nations use +1xxx. If you need specific islands (e.g. Jamaica +1876), add them here as 4-digit keys.\n\n  // --- Africa (Rest of) ---\n  '27':  { iso2: 'ZA', name: 'South Africa' },\n  '234': { iso2: 'NG', name: 'Nigeria' },\n  '254': { iso2: 'KE', name: 'Kenya' },\n  '251': { iso2: 'ET', name: 'Ethiopia' },\n  '233': { iso2: 'GH', name: 'Ghana' },\n  '225': { iso2: 'CI', name: 'Ivory Coast' },\n  '256': { iso2: 'UG', name: 'Uganda' },\n  '255': { iso2: 'TZ', name: 'Tanzania' },\n  '221': { iso2: 'SN', name: 'Senegal' },\n  '237': { iso2: 'CM', name: 'Cameroon' },\n  '260': { iso2: 'ZM', name: 'Zambia' },\n  '263': { iso2: 'ZW', name: 'Zimbabwe' },\n  '261': { iso2: 'MG', name: 'Madagascar' },\n  '244': { iso2: 'AO', name: 'Angola' },\n  '230': { iso2: 'MU', name: 'Mauritius' },\n  '241': { iso2: 'GA', name: 'Gabon' },\n  '220': { iso2: 'GM', name: 'Gambia' },\n  '222': { iso2: 'MR', name: 'Mauritania' },\n  '223': { iso2: 'ML', name: 'Mali' },\n  '224': { iso2: 'GN', name: 'Guinea' },\n  '226': { iso2: 'BF', name: 'Burkina Faso' },\n  '227': { iso2: 'NE', name: 'Niger' },\n  '228': { iso2: 'TG', name: 'Togo' },\n  '229': { iso2: 'BJ', name: 'Benin' },\n  '231': { iso2: 'LR', name: 'Liberia' },\n  '232': { iso2: 'SL', name: 'Sierra Leone' },\n  '235': { iso2: 'TD', name: 'Chad' },\n  '236': { iso2: 'CF', name: 'Central African Republic' },\n  '238': { iso2: 'CV', name: 'Cape Verde' },\n  '239': { iso2: 'ST', name: 'Sao Tome & Principe' },\n  '240': { iso2: 'GQ', name: 'Equatorial Guinea' },\n  '242': { iso2: 'CG', name: 'Congo - Brazzaville' },\n  '243': { iso2: 'CD', name: 'Congo - Kinshasa' },\n  '245': { iso2: 'GW', name: 'Guinea-Bissau' },\n  '246': { iso2: 'IO', name: 'British Indian Ocean Territory' },\n  '248': { iso2: 'SC', name: 'Seychelles' },\n  '250': { iso2: 'RW', name: 'Rwanda' },\n  '252': { iso2: 'SO', name: 'Somalia' },\n  '253': { iso2: 'DJ', name: 'Djibouti' },\n  '257': { iso2: 'BI', name: 'Burundi' },\n  '258': { iso2: 'MZ', name: 'Mozambique' },\n  '262': { iso2: 'RE', name: 'Reunion / Mayotte' },\n  '264': { iso2: 'NA', name: 'Namibia' },\n  '265': { iso2: 'MW', name: 'Malawi' },\n  '266': { iso2: 'LS', name: 'Lesotho' },\n  '267': { iso2: 'BW', name: 'Botswana' },\n  '268': { iso2: 'SZ', name: 'Eswatini' },\n  '269': { iso2: 'KM', name: 'Comoros' },\n  '290': { iso2: 'SH', name: 'Saint Helena' },\n  '291': { iso2: 'ER', name: 'Eritrea' },\n  '297': { iso2: 'AW', name: 'Aruba' },\n  '298': { iso2: 'FO', name: 'Faroe Islands' },\n  '299': { iso2: 'GL', name: 'Greenland' },\n\n  // --- Europe ---\n  '44':  { iso2: 'GB', name: 'United Kingdom' },\n  '33':  { iso2: 'FR', name: 'France' },\n  '49':  { iso2: 'DE', name: 'Germany' },\n  '39':  { iso2: 'IT', name: 'Italy' },\n  '34':  { iso2: 'ES', name: 'Spain' },\n  '30':  { iso2: 'GR', name: 'Greece' },\n  '31':  { iso2: 'NL', name: 'Netherlands' },\n  '32':  { iso2: 'BE', name: 'Belgium' },\n  '36':  { iso2: 'HU', name: 'Hungary' },\n  '40':  { iso2: 'RO', name: 'Romania' },\n  '41':  { iso2: 'CH', name: 'Switzerland' },\n  '43':  { iso2: 'AT', name: 'Austria' },\n  '45':  { iso2: 'DK', name: 'Denmark' },\n  '46':  { iso2: 'SE', name: 'Sweden' },\n  '47':  { iso2: 'NO', name: 'Norway' },\n  '48':  { iso2: 'PL', name: 'Poland' },\n  '350': { iso2: 'GI', name: 'Gibraltar' },\n  '351': { iso2: 'PT', name: 'Portugal' },\n  '352': { iso2: 'LU', name: 'Luxembourg' },\n  '353': { iso2: 'IE', name: 'Ireland' },\n  '354': { iso2: 'IS', name: 'Iceland' },\n  '355': { iso2: 'AL', name: 'Albania' },\n  '356': { iso2: 'MT', name: 'Malta' },\n  '357': { iso2: 'CY', name: 'Cyprus' },\n  '358': { iso2: 'FI', name: 'Finland' },\n  '359': { iso2: 'BG', name: 'Bulgaria' },\n  '370': { iso2: 'LT', name: 'Lithuania' },\n  '371': { iso2: 'LV', name: 'Latvia' },\n  '372': { iso2: 'EE', name: 'Estonia' },\n  '373': { iso2: 'MD', name: 'Moldova' },\n  '374': { iso2: 'AM', name: 'Armenia' },\n  '375': { iso2: 'BY', name: 'Belarus' },\n  '376': { iso2: 'AD', name: 'Andorra' },\n  '377': { iso2: 'MC', name: 'Monaco' },\n  '378': { iso2: 'SM', name: 'San Marino' },\n  '379': { iso2: 'VA', name: 'Vatican City' },\n  '380': { iso2: 'UA', name: 'Ukraine' },\n  '381': { iso2: 'RS', name: 'Serbia' },\n  '382': { iso2: 'ME', name: 'Montenegro' },\n  '383': { iso2: 'XK', name: 'Kosovo' },\n  '385': { iso2: 'HR', name: 'Croatia' },\n  '386': { iso2: 'SI', name: 'Slovenia' },\n  '387': { iso2: 'BA', name: 'Bosnia & Herzegovina' },\n  '389': { iso2: 'MK', name: 'North Macedonia' },\n  '420': { iso2: 'CZ', name: 'Czech Republic' },\n  '421': { iso2: 'SK', name: 'Slovakia' },\n  '423': { iso2: 'LI', name: 'Liechtenstein' },\n\n  // --- Americas (Central & South) ---\n  '52':  { iso2: 'MX', name: 'Mexico' },\n  '55':  { iso2: 'BR', name: 'Brazil' },\n  '54':  { iso2: 'AR', name: 'Argentina' },\n  '57':  { iso2: 'CO', name: 'Colombia' },\n  '56':  { iso2: 'CL', name: 'Chile' },\n  '51':  { iso2: 'PE', name: 'Peru' },\n  '58':  { iso2: 'VE', name: 'Venezuela' },\n  '53':  { iso2: 'CU', name: 'Cuba' },\n  '591': { iso2: 'BO', name: 'Bolivia' },\n  '592': { iso2: 'GY', name: 'Guyana' },\n  '593': { iso2: 'EC', name: 'Ecuador' },\n  '595': { iso2: 'PY', name: 'Paraguay' },\n  '597': { iso2: 'SR', name: 'Suriname' },\n  '598': { iso2: 'UY', name: 'Uruguay' },\n  '500': { iso2: 'FK', name: 'Falkland Islands' },\n  '501': { iso2: 'BZ', name: 'Belize' },\n  '502': { iso2: 'GT', name: 'Guatemala' },\n  '503': { iso2: 'SV', name: 'El Salvador' },\n  '504': { iso2: 'HN', name: 'Honduras' },\n  '505': { iso2: 'NI', name: 'Nicaragua' },\n  '506': { iso2: 'CR', name: 'Costa Rica' },\n  '507': { iso2: 'PA', name: 'Panama' },\n  '508': { iso2: 'PM', name: 'Saint Pierre & Miquelon' },\n  '509': { iso2: 'HT', name: 'Haiti' },\n\n  // --- Asia Pacific & Oceania ---\n  '61':  { iso2: 'AU', name: 'Australia' },\n  '64':  { iso2: 'NZ', name: 'New Zealand' },\n  '62':  { iso2: 'ID', name: 'Indonesia' },\n  '60':  { iso2: 'MY', name: 'Malaysia' },\n  '65':  { iso2: 'SG', name: 'Singapore' },\n  '66':  { iso2: 'TH', name: 'Thailand' },\n  '63':  { iso2: 'PH', name: 'Philippines' },\n  '81':  { iso2: 'JP', name: 'Japan' },\n  '82':  { iso2: 'KR', name: 'South Korea' },\n  '86':  { iso2: 'CN', name: 'China' },\n  '84':  { iso2: 'VN', name: 'Vietnam' },\n  '886': { iso2: 'TW', name: 'Taiwan' },\n  '852': { iso2: 'HK', name: 'Hong Kong' },\n  '853': { iso2: 'MO', name: 'Macau' },\n  '855': { iso2: 'KH', name: 'Cambodia' },\n  '856': { iso2: 'LA', name: 'Laos' },\n  '880': { iso2: 'BD', name: 'Bangladesh' },\n  '91':  { iso2: 'IN', name: 'India' },\n  '92':  { iso2: 'PK', name: 'Pakistan' },\n  '93':  { iso2: 'AF', name: 'Afghanistan' },\n  '94':  { iso2: 'LK', name: 'Sri Lanka' },\n  '95':  { iso2: 'MM', name: 'Myanmar' },\n  '960': { iso2: 'MV', name: 'Maldives' },\n  '975': { iso2: 'BT', name: 'Bhutan' },\n  '976': { iso2: 'MN', name: 'Mongolia' },\n  '977': { iso2: 'NP', name: 'Nepal' },\n  '992': { iso2: 'TJ', name: 'Tajikistan' },\n  '993': { iso2: 'TM', name: 'Turkmenistan' },\n  '994': { iso2: 'AZ', name: 'Azerbaijan' },\n  '995': { iso2: 'GE', name: 'Georgia' },\n  '996': { iso2: 'KG', name: 'Kyrgyzstan' },\n  '998': { iso2: 'UZ', name: 'Uzbekistan' },\n  \n  // --- Russia / Kazakhstan ---\n  '7':   { iso2: 'RU', name: 'Russia/Kazakhstan' },\n\n  // --- Oceania Small Islands ---\n  '670': { iso2: 'TL', name: 'Timor-Leste' },\n  '673': { iso2: 'BN', name: 'Brunei' },\n  '674': { iso2: 'NR', name: 'Nauru' },\n  '675': { iso2: 'PG', name: 'Papua New Guinea' },\n  '676': { iso2: 'TO', name: 'Tonga' },\n  '677': { iso2: 'SB', name: 'Solomon Islands' },\n  '678': { iso2: 'VU', name: 'Vanuatu' },\n  '679': { iso2: 'FJ', name: 'Fiji' },\n  '680': { iso2: 'PW', name: 'Palau' },\n  '681': { iso2: 'WF', name: 'Wallis & Futuna' },\n  '682': { iso2: 'CK', name: 'Cook Islands' },\n  '683': { iso2: 'NU', name: 'Niue' },\n  '685': { iso2: 'WS', name: 'Samoa' },\n  '686': { iso2: 'KI', name: 'Kiribati' },\n  '687': { iso2: 'NC', name: 'New Caledonia' },\n  '688': { iso2: 'TV', name: 'Tuvalu' },\n  '689': { iso2: 'PF', name: 'French Polynesia' },\n  '690': { iso2: 'TK', name: 'Tokelau' },\n  '691': { iso2: 'FM', name: 'Micronesia' },\n  '692': { iso2: 'MH', name: 'Marshall Islands' },\n};\n\nfunction normalizePhone(raw) {\n  if (raw == null) return '';\n  let s = String(raw).trim();\n  s = s.replace(/^p:\\s*/i, ''); // Remove \"p:\" prefix if present\n  if (s.startsWith('00')) s = '+' + s.slice(2);\n  s = s.replace(/[^\\d+]/g, '');\n  if (!s.startsWith('+') && s.length > 0) s = '+' + s;\n  return s;\n}\n\nfunction detectCountryFromPhone(normalizedPhone) {\n  if (!normalizedPhone || !normalizedPhone.startsWith('+')) return null;\n  const digits = normalizedPhone.slice(1);\n  const codes = Object.keys(countryCallingCodeMap).sort((a, b) => b.length - a.length);\n  for (const code of codes) {\n    if (digits.startsWith(code)) {\n      const info = countryCallingCodeMap[code];\n      return { callingCode: code, iso2: info.iso2, name: info.name };\n    }\n  }\n  return null;\n}\n\nconst newItems = [];\nconst items = $input.all(); \n\nfor (const item of items) {\n  const row = item.json || {};\n\n  // --- MAPPING ---\n  \n  // 1. Full Name\n  const fullName = ((row[\"full_name\"] ?? \"\") + \"\").trim();\n  \n  // 2. Phone Number (Kept as is: using 'phone_number' column)\n  let rawPhone = ((row[\"phone_number\"] ?? \"\") + \"\").trim();\n\n  // 3. Email (Left empty as column is missing)\n  const email = \"\"; \n\n  const crmStatus = ((row.crm_status ?? \"\") + \"\").toLowerCase().trim();\n  \n  // --- DESCRIPTION FIELDS ---\n  const q_interest = ((row[\"هل_أنت_مهتم_بشراء_عقار_حالياً؟\"] ?? \"\") + \"\").trim();\n  const q_job      = ((row[\"job_title\"] ?? \"\") + \"\").trim();\n  \n  // >> Keeping 'رقم_الواتساب' for the description\n  const q_wa       = ((row[\"رقم_الواتساب\"] ?? \"\") + \"\").trim(); \n  \n  // BASIC FILTERS\n  if (!fullName) continue; // Skip if no name\n  if (!rawPhone) continue; // Skip if no phone\n  if (crmStatus === 'sent') continue; // Skip if already sent\n\n  // PHONE NORMALIZATION (Required for CRM)\n  const normalizedPhone = normalizePhone(rawPhone);\n  if (!normalizedPhone || normalizedPhone.length < 8) continue; \n\n  // COUNTRY DETECTION\n  const country = detectCountryFromPhone(normalizedPhone);\n  const phone_country_iso = country ? country.iso2 : 'EG'; // Default to EG\n\n  // BUILD DESCRIPTION\n  const descParts = [];\n  if (q_interest) descParts.push(`هل أنت مهتم بشراء عقار حالياً؟: ${q_interest}`);\n  if (q_job)      descParts.push(`job_title: ${q_job}`);\n  \n  // >> Adding WhatsApp Number to Description\n  if (q_wa)       descParts.push(`رقم الواتساب: ${q_wa}`);\n  \n  if (row.platform) descParts.push(`Platform: ${row.platform}`);\n  \n  const description = descParts.join(\" | \");\n\n  newItems.push({\n    json: {\n      ...row,\n      full_name: fullName,\n      phone_number: normalizedPhone,\n      email: email, \n      phone_country_iso,\n      description: description,\n      row_number: row.row_number\n    },\n  });\n}\n\nreturn newItems;"
+      },
+      "name": "Filter New Leads Liora June Lead KSA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        -1168
+      ],
+      "id": "65dfc090-68a4-4680-8e4e-026c92b30321"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/oauth/token",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "password"
+            },
+            {
+              "name": "client_id",
+              "value": "2"
+            },
+            {
+              "name": "client_secret",
+              "value": "uDwILiJrCa689YTM11XYSjeINGN3utbhqeq9Skt2"
+            },
+            {
+              "name": "username",
+              "value": "omar.rateb@sakinahegypt.com"
+            },
+            {
+              "name": "password",
+              "value": "0m@rh@teM1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Get CRM Token1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        80,
+        -1376
+      ],
+      "id": "dc43a098-55ee-47c9-8508-54c42cf02a89"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sakinah.8xcrm.com/api/v1/lead_generation/web_form_routings/storeLead",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "YourWebsite/Web"
+            },
+            {
+              "name": "authorization",
+              "value": "={{('Bearer ' + $node[\"Get CRM Token1\"].json[\"access_token\"]).replace(/\\r?\\n|\\r/g, '').trim()}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"title\": \"\",\n  \"first_name\": \"{{ $('Filter New Leads Gardenia 08-26').item.json.full_name.split(' ')[0] }}\",\n  \"middle_name\": \"\",\n  \"last_name\": \"{{ $('Filter New Leads Gardenia 08-26').item.json.full_name.split(' ').slice(1).join(' ') }}\",\n  \"full_name\": \"{{ $('Filter New Leads Gardenia 08-26').item.json.full_name }}\",\n  \n  \"description\": \"{{ $('Filter New Leads Gardenia 08-26').item.json.description }}\",\n\n  \"company\": \"\",\n  \"address\": \"\",\n  \"zip_code\": \"\",\n\n  \"phones\": [\n    {\n      \"phone\": \"{{ $('Filter New Leads Gardenia 08-26').item.json.phone_number.replace(/[^0-9]/g, '') }}\",\n      \"country_code\": \"{{ $('Filter New Leads Gardenia 08-26').item.json.phone_country_iso || 'EG' }}\"\n    }\n  ],\n\n  \"social_accounts\": [\n    {\n      \"social_account\": \"{{ $('Filter New Leads Gardenia 08-26').item.json.email }}\",\n      \"account_type_id\": 22\n    }\n  ],\n  \n  \"form_id\": \"{{ $('Filter New Leads Gardenia 08-26').item.json.form_id || '' }}\"\n}",
+        "options": {}
+      },
+      "name": "Store Lead in 8x1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        304,
+        -1376
+      ],
+      "id": "0ae11139-e7fe-41f7-8ec1-d64dbeadff63",
+      "executeOnce": false,
+      "alwaysOutputData": false,
+      "retryOnFail": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1R7eSdZWHbmJa4woLE9rOKEo6GDp8UMXoCCiFt1yPFmI/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "TikTok",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1R7eSdZWHbmJa4woLE9rOKEo6GDp8UMXoCCiFt1yPFmI/edit#gid=0"
+        },
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "detectAutomatically"
+            }
+          }
+        }
+      },
+      "name": "Get Rows from Gardenia 08-26",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [
+        -368,
+        -1376
+      ],
+      "id": "e78836d6-3971-46b5-8b5b-fb5c7097d57f",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * Filter new leads and normalize phone + country detection\n * Updated for Arabic Headers (E143 Campaign) + Email Fix\n */\n\nconst countryCallingCodeMap = {\n  // --- MENA & Current List (Kept) ---\n  '20':  { iso2: 'EG', name: 'Egypt' },\n  '212': { iso2: 'MA', name: 'Morocco' },\n  '213': { iso2: 'DZ', name: 'Algeria' },\n  '216': { iso2: 'TN', name: 'Tunisia' },\n  '218': { iso2: 'LY', name: 'Libya' },\n  '249': { iso2: 'SD', name: 'Sudan' },\n  '965': { iso2: 'KW', name: 'Kuwait' },\n  '966': { iso2: 'SA', name: 'Saudi Arabia' },\n  '967': { iso2: 'YE', name: 'Yemen' },\n  '968': { iso2: 'OM', name: 'Oman' },\n  '971': { iso2: 'AE', name: 'UAE' },\n  '964': { iso2: 'IQ', name: 'Iraq' },\n  '962': { iso2: 'JO', name: 'Jordan' },\n  '963': { iso2: 'SY', name: 'Syria' },\n  '974': { iso2: 'QA', name: 'Qatar' },\n  '973': { iso2: 'BH', name: 'Bahrain' },\n  '961': { iso2: 'LB', name: 'Lebanon' },\n  '970': { iso2: 'PS', name: 'Palestine' },\n  '972': { iso2: 'IL', name: 'Israel' },\n  '90':  { iso2: 'TR', name: 'Turkey' },\n  '98':  { iso2: 'IR', name: 'Iran' },\n\n  // --- North America (NANP) ---\n  '1':   { iso2: 'US', name: 'USA/Canada' }, \n  // Note: Most Caribbean nations use +1xxx. If you need specific islands (e.g. Jamaica +1876), add them here as 4-digit keys.\n\n  // --- Africa (Rest of) ---\n  '27':  { iso2: 'ZA', name: 'South Africa' },\n  '234': { iso2: 'NG', name: 'Nigeria' },\n  '254': { iso2: 'KE', name: 'Kenya' },\n  '251': { iso2: 'ET', name: 'Ethiopia' },\n  '233': { iso2: 'GH', name: 'Ghana' },\n  '225': { iso2: 'CI', name: 'Ivory Coast' },\n  '256': { iso2: 'UG', name: 'Uganda' },\n  '255': { iso2: 'TZ', name: 'Tanzania' },\n  '221': { iso2: 'SN', name: 'Senegal' },\n  '237': { iso2: 'CM', name: 'Cameroon' },\n  '260': { iso2: 'ZM', name: 'Zambia' },\n  '263': { iso2: 'ZW', name: 'Zimbabwe' },\n  '261': { iso2: 'MG', name: 'Madagascar' },\n  '244': { iso2: 'AO', name: 'Angola' },\n  '230': { iso2: 'MU', name: 'Mauritius' },\n  '241': { iso2: 'GA', name: 'Gabon' },\n  '220': { iso2: 'GM', name: 'Gambia' },\n  '222': { iso2: 'MR', name: 'Mauritania' },\n  '223': { iso2: 'ML', name: 'Mali' },\n  '224': { iso2: 'GN', name: 'Guinea' },\n  '226': { iso2: 'BF', name: 'Burkina Faso' },\n  '227': { iso2: 'NE', name: 'Niger' },\n  '228': { iso2: 'TG', name: 'Togo' },\n  '229': { iso2: 'BJ', name: 'Benin' },\n  '231': { iso2: 'LR', name: 'Liberia' },\n  '232': { iso2: 'SL', name: 'Sierra Leone' },\n  '235': { iso2: 'TD', name: 'Chad' },\n  '236': { iso2: 'CF', name: 'Central African Republic' },\n  '238': { iso2: 'CV', name: 'Cape Verde' },\n  '239': { iso2: 'ST', name: 'Sao Tome & Principe' },\n  '240': { iso2: 'GQ', name: 'Equatorial Guinea' },\n  '242': { iso2: 'CG', name: 'Congo - Brazzaville' },\n  '243': { iso2: 'CD', name: 'Congo - Kinshasa' },\n  '245': { iso2: 'GW', name: 'Guinea-Bissau' },\n  '246': { iso2: 'IO', name: 'British Indian Ocean Territory' },\n  '248': { iso2: 'SC', name: 'Seychelles' },\n  '250': { iso2: 'RW', name: 'Rwanda' },\n  '252': { iso2: 'SO', name: 'Somalia' },\n  '253': { iso2: 'DJ', name: 'Djibouti' },\n  '257': { iso2: 'BI', name: 'Burundi' },\n  '258': { iso2: 'MZ', name: 'Mozambique' },\n  '262': { iso2: 'RE', name: 'Reunion / Mayotte' },\n  '264': { iso2: 'NA', name: 'Namibia' },\n  '265': { iso2: 'MW', name: 'Malawi' },\n  '266': { iso2: 'LS', name: 'Lesotho' },\n  '267': { iso2: 'BW', name: 'Botswana' },\n  '268': { iso2: 'SZ', name: 'Eswatini' },\n  '269': { iso2: 'KM', name: 'Comoros' },\n  '290': { iso2: 'SH', name: 'Saint Helena' },\n  '291': { iso2: 'ER', name: 'Eritrea' },\n  '297': { iso2: 'AW', name: 'Aruba' },\n  '298': { iso2: 'FO', name: 'Faroe Islands' },\n  '299': { iso2: 'GL', name: 'Greenland' },\n\n  // --- Europe ---\n  '44':  { iso2: 'GB', name: 'United Kingdom' },\n  '33':  { iso2: 'FR', name: 'France' },\n  '49':  { iso2: 'DE', name: 'Germany' },\n  '39':  { iso2: 'IT', name: 'Italy' },\n  '34':  { iso2: 'ES', name: 'Spain' },\n  '30':  { iso2: 'GR', name: 'Greece' },\n  '31':  { iso2: 'NL', name: 'Netherlands' },\n  '32':  { iso2: 'BE', name: 'Belgium' },\n  '36':  { iso2: 'HU', name: 'Hungary' },\n  '40':  { iso2: 'RO', name: 'Romania' },\n  '41':  { iso2: 'CH', name: 'Switzerland' },\n  '43':  { iso2: 'AT', name: 'Austria' },\n  '45':  { iso2: 'DK', name: 'Denmark' },\n  '46':  { iso2: 'SE', name: 'Sweden' },\n  '47':  { iso2: 'NO', name: 'Norway' },\n  '48':  { iso2: 'PL', name: 'Poland' },\n  '350': { iso2: 'GI', name: 'Gibraltar' },\n  '351': { iso2: 'PT', name: 'Portugal' },\n  '352': { iso2: 'LU', name: 'Luxembourg' },\n  '353': { iso2: 'IE', name: 'Ireland' },\n  '354': { iso2: 'IS', name: 'Iceland' },\n  '355': { iso2: 'AL', name: 'Albania' },\n  '356': { iso2: 'MT', name: 'Malta' },\n  '357': { iso2: 'CY', name: 'Cyprus' },\n  '358': { iso2: 'FI', name: 'Finland' },\n  '359': { iso2: 'BG', name: 'Bulgaria' },\n  '370': { iso2: 'LT', name: 'Lithuania' },\n  '371': { iso2: 'LV', name: 'Latvia' },\n  '372': { iso2: 'EE', name: 'Estonia' },\n  '373': { iso2: 'MD', name: 'Moldova' },\n  '374': { iso2: 'AM', name: 'Armenia' },\n  '375': { iso2: 'BY', name: 'Belarus' },\n  '376': { iso2: 'AD', name: 'Andorra' },\n  '377': { iso2: 'MC', name: 'Monaco' },\n  '378': { iso2: 'SM', name: 'San Marino' },\n  '379': { iso2: 'VA', name: 'Vatican City' },\n  '380': { iso2: 'UA', name: 'Ukraine' },\n  '381': { iso2: 'RS', name: 'Serbia' },\n  '382': { iso2: 'ME', name: 'Montenegro' },\n  '383': { iso2: 'XK', name: 'Kosovo' },\n  '385': { iso2: 'HR', name: 'Croatia' },\n  '386': { iso2: 'SI', name: 'Slovenia' },\n  '387': { iso2: 'BA', name: 'Bosnia & Herzegovina' },\n  '389': { iso2: 'MK', name: 'North Macedonia' },\n  '420': { iso2: 'CZ', name: 'Czech Republic' },\n  '421': { iso2: 'SK', name: 'Slovakia' },\n  '423': { iso2: 'LI', name: 'Liechtenstein' },\n\n  // --- Americas (Central & South) ---\n  '52':  { iso2: 'MX', name: 'Mexico' },\n  '55':  { iso2: 'BR', name: 'Brazil' },\n  '54':  { iso2: 'AR', name: 'Argentina' },\n  '57':  { iso2: 'CO', name: 'Colombia' },\n  '56':  { iso2: 'CL', name: 'Chile' },\n  '51':  { iso2: 'PE', name: 'Peru' },\n  '58':  { iso2: 'VE', name: 'Venezuela' },\n  '53':  { iso2: 'CU', name: 'Cuba' },\n  '591': { iso2: 'BO', name: 'Bolivia' },\n  '592': { iso2: 'GY', name: 'Guyana' },\n  '593': { iso2: 'EC', name: 'Ecuador' },\n  '595': { iso2: 'PY', name: 'Paraguay' },\n  '597': { iso2: 'SR', name: 'Suriname' },\n  '598': { iso2: 'UY', name: 'Uruguay' },\n  '500': { iso2: 'FK', name: 'Falkland Islands' },\n  '501': { iso2: 'BZ', name: 'Belize' },\n  '502': { iso2: 'GT', name: 'Guatemala' },\n  '503': { iso2: 'SV', name: 'El Salvador' },\n  '504': { iso2: 'HN', name: 'Honduras' },\n  '505': { iso2: 'NI', name: 'Nicaragua' },\n  '506': { iso2: 'CR', name: 'Costa Rica' },\n  '507': { iso2: 'PA', name: 'Panama' },\n  '508': { iso2: 'PM', name: 'Saint Pierre & Miquelon' },\n  '509': { iso2: 'HT', name: 'Haiti' },\n\n  // --- Asia Pacific & Oceania ---\n  '61':  { iso2: 'AU', name: 'Australia' },\n  '64':  { iso2: 'NZ', name: 'New Zealand' },\n  '62':  { iso2: 'ID', name: 'Indonesia' },\n  '60':  { iso2: 'MY', name: 'Malaysia' },\n  '65':  { iso2: 'SG', name: 'Singapore' },\n  '66':  { iso2: 'TH', name: 'Thailand' },\n  '63':  { iso2: 'PH', name: 'Philippines' },\n  '81':  { iso2: 'JP', name: 'Japan' },\n  '82':  { iso2: 'KR', name: 'South Korea' },\n  '86':  { iso2: 'CN', name: 'China' },\n  '84':  { iso2: 'VN', name: 'Vietnam' },\n  '886': { iso2: 'TW', name: 'Taiwan' },\n  '852': { iso2: 'HK', name: 'Hong Kong' },\n  '853': { iso2: 'MO', name: 'Macau' },\n  '855': { iso2: 'KH', name: 'Cambodia' },\n  '856': { iso2: 'LA', name: 'Laos' },\n  '880': { iso2: 'BD', name: 'Bangladesh' },\n  '91':  { iso2: 'IN', name: 'India' },\n  '92':  { iso2: 'PK', name: 'Pakistan' },\n  '93':  { iso2: 'AF', name: 'Afghanistan' },\n  '94':  { iso2: 'LK', name: 'Sri Lanka' },\n  '95':  { iso2: 'MM', name: 'Myanmar' },\n  '960': { iso2: 'MV', name: 'Maldives' },\n  '975': { iso2: 'BT', name: 'Bhutan' },\n  '976': { iso2: 'MN', name: 'Mongolia' },\n  '977': { iso2: 'NP', name: 'Nepal' },\n  '992': { iso2: 'TJ', name: 'Tajikistan' },\n  '993': { iso2: 'TM', name: 'Turkmenistan' },\n  '994': { iso2: 'AZ', name: 'Azerbaijan' },\n  '995': { iso2: 'GE', name: 'Georgia' },\n  '996': { iso2: 'KG', name: 'Kyrgyzstan' },\n  '998': { iso2: 'UZ', name: 'Uzbekistan' },\n  \n  // --- Russia / Kazakhstan ---\n  '7':   { iso2: 'RU', name: 'Russia/Kazakhstan' },\n\n  // --- Oceania Small Islands ---\n  '670': { iso2: 'TL', name: 'Timor-Leste' },\n  '673': { iso2: 'BN', name: 'Brunei' },\n  '674': { iso2: 'NR', name: 'Nauru' },\n  '675': { iso2: 'PG', name: 'Papua New Guinea' },\n  '676': { iso2: 'TO', name: 'Tonga' },\n  '677': { iso2: 'SB', name: 'Solomon Islands' },\n  '678': { iso2: 'VU', name: 'Vanuatu' },\n  '679': { iso2: 'FJ', name: 'Fiji' },\n  '680': { iso2: 'PW', name: 'Palau' },\n  '681': { iso2: 'WF', name: 'Wallis & Futuna' },\n  '682': { iso2: 'CK', name: 'Cook Islands' },\n  '683': { iso2: 'NU', name: 'Niue' },\n  '685': { iso2: 'WS', name: 'Samoa' },\n  '686': { iso2: 'KI', name: 'Kiribati' },\n  '687': { iso2: 'NC', name: 'New Caledonia' },\n  '688': { iso2: 'TV', name: 'Tuvalu' },\n  '689': { iso2: 'PF', name: 'French Polynesia' },\n  '690': { iso2: 'TK', name: 'Tokelau' },\n  '691': { iso2: 'FM', name: 'Micronesia' },\n  '692': { iso2: 'MH', name: 'Marshall Islands' },\n};\n\nfunction normalizePhone(raw) {\n  if (raw == null) return '';\n  let s = String(raw).trim();\n  s = s.replace(/^p:\\s*/i, ''); // Remove \"p:\" prefix if present\n  if (s.startsWith('00')) s = '+' + s.slice(2);\n  s = s.replace(/[^\\d+]/g, '');\n  if (!s.startsWith('+') && s.length > 0) s = '+' + s;\n  return s;\n}\n\nfunction detectCountryFromPhone(normalizedPhone) {\n  if (!normalizedPhone || !normalizedPhone.startsWith('+')) return null;\n  const digits = normalizedPhone.slice(1);\n  const codes = Object.keys(countryCallingCodeMap).sort((a, b) => b.length - a.length);\n  for (const code of codes) {\n    if (digits.startsWith(code)) {\n      const info = countryCallingCodeMap[code];\n      return { callingCode: code, iso2: info.iso2, name: info.name };\n    }\n  }\n  return null;\n}\n\nconst newItems = [];\nconst items = $input.all(); \n\nfor (const item of items) {\n  const row = item.json || {};\n\n  // --- MAPPING ---\n  \n  // 1. Full Name\n    const fullName = ((row[\"Name\"] ?? \"\") + \"\").trim();\n  \n  // 2. Phone Number (Kept as is: using 'phone_number' column)\n    let rawPhone = ((row[\"Mobile\"] ?? \"\") + \"\").trim();\n\n  // 3. Email (Left empty as column is missing)\n  const email = \"\"; \n\n  const crmStatus = ((row.crm_status ?? \"\") + \"\").toLowerCase().trim();\n  \n  // --- DESCRIPTION FIELDS ---\n  const q_interest = ((row[\"هل_أنت_مهتم_بشراء_عقار_حالياً؟\"] ?? \"\") + \"\").trim();\n  const q_job      = ((row[\"job_title\"] ?? \"\") + \"\").trim();\n  \n  // >> Keeping 'رقم_الواتساب' for the description\n  const q_wa       = ((row[\"رقم_الواتساب\"] ?? \"\") + \"\").trim(); \n  \n  // BASIC FILTERS\n  if (!fullName) continue; // Skip if no name\n  if (!rawPhone) continue; // Skip if no phone\n  if (crmStatus === 'sent') continue; // Skip if already sent\n\n  // PHONE NORMALIZATION (Required for CRM)\n  const normalizedPhone = normalizePhone(rawPhone);\n  if (!normalizedPhone || normalizedPhone.length < 8) continue; \n\n  // COUNTRY DETECTION\n  const country = detectCountryFromPhone(normalizedPhone);\n  const phone_country_iso = country ? country.iso2 : 'EG'; // Default to EG\n\n  // BUILD DESCRIPTION\n  const descParts = [];\n  if (q_interest) descParts.push(`هل أنت مهتم بشراء عقار حالياً؟: ${q_interest}`);\n  if (q_job)      descParts.push(`job_title: ${q_job}`);\n  \n  // >> Adding WhatsApp Number to Description\n  if (q_wa)       descParts.push(`رقم الواتساب: ${q_wa}`);\n  \n  if (row.platform) descParts.push(`Platform: ${row.platform}`);\n  \n  const description = descParts.join(\" | \");\n\n  newItems.push({\n    json: {\n      ...row,\n      full_name: fullName,\n      phone_number: normalizedPhone,\n      email: email, \n      phone_country_iso,\n      description: description,\n      row_number: row.row_number\n    },\n  });\n}\n\nreturn newItems;"
+      },
+      "name": "Filter New Leads Gardenia 08-26",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        -1376
+      ],
+      "id": "014c9370-8dee-4931-b6d7-71a6c3d2d0ab"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/10tmtcXimZtt0K5fp8-jS5-rJ6W30zF_W8Iq76KZbHe0/edit?gid=897225964#gid=897225964",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 897225964,
+          "mode": "list",
+          "cachedResultName": "Liora June Lead KSA",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10tmtcXimZtt0K5fp8-jS5-rJ6W30zF_W8Iq76KZbHe0/edit#gid=897225964"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Filter New Leads Gardenia 08-26').item.json.row_number }}",
+            "crm_status": "sent"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_time",
+              "displayName": "created_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_id",
+              "displayName": "ad_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_name",
+              "displayName": "ad_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset_id",
+              "displayName": "adset_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset_name",
+              "displayName": "adset_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_id",
+              "displayName": "campaign_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_name",
+              "displayName": "campaign_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_id",
+              "displayName": "form_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_name",
+              "displayName": "form_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_organic",
+              "displayName": "is_organic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "platform",
+              "displayName": "platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "هل_أنت_مهتم_بشراء_عقار_حالياً؟",
+              "displayName": "هل_أنت_مهتم_بشراء_عقار_حالياً؟",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "رقم_الواتساب",
+              "displayName": "رقم_الواتساب",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "job_title",
+              "displayName": "job_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone_number",
+              "displayName": "phone_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_status",
+              "displayName": "lead_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wa_status",
+              "displayName": "wa_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "crm_status",
+              "displayName": "crm_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        528,
+        -1376
+      ],
+      "id": "dadc1bb9-0fcb-4e6a-8bc7-0e902c5f2349",
+      "name": "Update row in Gardenia 08-26",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Schedule Trigger": [
+      {
+        "json": {
+          "timestamp": "2026-02-01T18:34:39.004+02:00",
+          "Readable date": "February 1st 2026, 6:34:39 pm",
+          "Readable time": "6:34:39 pm",
+          "Day of week": "Sunday",
+          "Year": "2026",
+          "Month": "February",
+          "Day of month": "01",
+          "Hour": "18",
+          "Minute": "34",
+          "Second": "39",
+          "Timezone": "Africa/Cairo (UTC+02:00)"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get many database pages",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Rows from Ramadan Offer",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Rows from Ramadan Offer price",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Rows from Liora June Lead KSA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Leads FrontDesk": {
+      "main": [
+        [
+          {
+            "node": "Set FrontDesk Form ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CRM Token2": {
+      "main": [
+        [
+          {
+            "node": "Store Lead in 8x2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many database pages": {
+      "main": [
+        [
+          {
+            "node": "Filter New Leads FrontDesk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Lead in 8x2": {
+      "main": [
+        [
+          {
+            "node": "Update a database page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set FrontDesk Form ID": {
+      "main": [
+        [
+          {
+            "node": "Get CRM Token2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CRM Token7": {
+      "main": [
+        [
+          {
+            "node": "Store Lead in 8x7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Lead in 8x7": {
+      "main": [
+        [
+          {
+            "node": "Update row in Seraya Lead jan 2026 - Youssef vid2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Rows from Ramadan Offer": {
+      "main": [
+        [
+          {
+            "node": "Filter New Leads Ramadan Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Leads Ramadan Offer": {
+      "main": [
+        [
+          {
+            "node": "Get CRM Token7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Rows from Ramadan Offer price": {
+      "main": [
+        [
+          {
+            "node": "Filter New Leads Ramadan Offer1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CRM Token8": {
+      "main": [
+        [
+          {
+            "node": "Store Lead in 8x8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Lead in 8x8": {
+      "main": [
+        [
+          {
+            "node": "Update row in Seraya Lead jan 2026 - Youssef vid3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Leads Ramadan Offer1": {
+      "main": [
+        [
+          {
+            "node": "Get CRM Token8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CRM Token": {
+      "main": [
+        [
+          {
+            "node": "Store Lead in 8x",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Lead in 8x": {
+      "main": [
+        [
+          {
+            "node": "Update row in Seraya Lead jan 2026 - Youssef vid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Rows from Liora June Lead KSA": {
+      "main": [
+        [
+          {
+            "node": "Filter New Leads Liora June Lead KSA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Leads Liora June Lead KSA": {
+      "main": [
+        [
+          {
+            "node": "Get CRM Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CRM Token1": {
+      "main": [
+        [
+          {
+            "node": "Store Lead in 8x1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Lead in 8x1": {
+      "main": [
+        [
+          {
+            "node": "Update row in Gardenia 08-26",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Rows from Gardenia 08-26": {
+      "main": [
+        [
+          {
+            "node": "Filter New Leads Gardenia 08-26",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter New Leads Gardenia 08-26": {
+      "main": [
+        [
+          {
+            "node": "Get CRM Token1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "c66410a0-e867-4b18-b0b7-13f163faacb2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "bJmdJdIdKKzOFYIJ",
+  "tags": []
+}

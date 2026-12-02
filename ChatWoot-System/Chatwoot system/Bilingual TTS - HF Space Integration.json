@@ -1,0 +1,1319 @@
+{
+  "name": "Bilingual TTS - HF Space Integration",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chatwoot-ai-bot",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -640,
+        -480
+      ],
+      "id": "e2503b9d-cb5a-448a-b8da-564e555a8d4f",
+      "name": "Webhook",
+      "webhookId": "b74afa9b-1017-4826-91c7-f8f39fd3ef93"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations/{{ $('Webhook').item.json.body.conversation.id }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "content",
+              "value": "={{ $json.output }}"
+            },
+            {
+              "name": "message_type",
+              "value": "outgoing"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        3024,
+        -480
+      ],
+      "id": "a2ffccad-92b5-4091-8f9c-b46531b7ea9b",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.1-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2048,
+        -256
+      ],
+      "id": "083c4a8d-07ce-480f-9b69-4f48b738a636",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "7GQpdmKeqlp8Y2vw",
+          "name": "Google Gemini(PaLM) Api account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "https://docs.google.com/document/d/1iMW9xuKVoRYVofqAa0c9C_tuvYIIWes3swNy4IxLQt8/edit?tab=t.0#heading=h.9wy68qq1iphc",
+          "mode": "url"
+        },
+        "options": {
+          "binaryPropertyName": "data",
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "text/plain"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1600,
+        -480
+      ],
+      "id": "b1e3c034-2032-40d8-92cb-5dc9025a64c1",
+      "name": "Download file",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        1824,
+        -480
+      ],
+      "id": "4d09b0d4-5767-43a9-a01c-1a3024b99117",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "87b398b7-fe6f-459d-9cd0-80864d5e158f",
+              "leftValue": "={{ $('Webhook').item.json.body.conversation.messages[0].sender_type }}",
+              "rightValue": "=Contact",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1376,
+        -480
+      ],
+      "id": "82e29e88-3cf6-4ca5-8041-99260cd89b01",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('finalizer').item.json.final_message }}",
+        "options": {
+          "systemMessage": "={{ $json.data }}\n\n--- SYSTEM VARIABLES ---\nKNOWN_SENDER_PHONE: {{ $('Webhook').item.json.body.meta.sender.phone_number || 'NULL' }}\nCHANNEL: {{ $('Webhook').item.json.body.channel }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        2368,
+        -480
+      ],
+      "id": "3b410f78-2d08-4f88-bdda-33e6178a5def",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('finalizer').item.json.conversation_id }}",
+        "contextWindowLength": 12
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        2176,
+        -256
+      ],
+      "id": "1f8772ec-40b5-4972-8e84-0d3bb32e6771",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Use this tool to check prices, availability, and inventory SPECIFICALLY for the Liora Residence project in North House.",
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1nVRs-PIv_RuBuktPwCfggDNxIzWWoMTnd09rIx2KyjY/edit?gid=594438326#gid=594438326",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 594438326,
+          "mode": "list",
+          "cachedResultName": "North House - Liora Residence",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1nVRs-PIv_RuBuktPwCfggDNxIzWWoMTnd09rIx2KyjY/edit#gid=594438326"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        2304,
+        -256
+      ],
+      "id": "b1c5dbe2-5528-463a-bb06-1a77ffbd2342",
+      "name": "Liora Inventory",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Use this tool to check prices, availability, and inventory SPECIFICALLY for the Seraya project in Gardenia Heights.",
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "1nVRs-PIv_RuBuktPwCfggDNxIzWWoMTnd09rIx2KyjY",
+          "mode": "list",
+          "cachedResultName": "Sakinah - Inventory Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1nVRs-PIv_RuBuktPwCfggDNxIzWWoMTnd09rIx2KyjY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1893103884,
+          "mode": "list",
+          "cachedResultName": "Gardenia Heights 2 - L51 & L52",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1nVRs-PIv_RuBuktPwCfggDNxIzWWoMTnd09rIx2KyjY/edit#gid=1893103884"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        2432,
+        -256
+      ],
+      "id": "ec6075ec-a7cf-4dc1-91ad-b5a6186a8bdc",
+      "name": "Seraya Inventory",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Use this tool to check prices, availability, and inventory SPECIFICALLY for the L34 project in the 3rd District.",
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "1nVRs-PIv_RuBuktPwCfggDNxIzWWoMTnd09rIx2KyjY",
+          "mode": "list",
+          "cachedResultName": "Sakinah - Inventory Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1nVRs-PIv_RuBuktPwCfggDNxIzWWoMTnd09rIx2KyjY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1409943130,
+          "mode": "list",
+          "cachedResultName": "3rd District Bait Alwatan - L34",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1nVRs-PIv_RuBuktPwCfggDNxIzWWoMTnd09rIx2KyjY/edit#gid=1409943130"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        2560,
+        -256
+      ],
+      "id": "8323668a-dff9-4533-97bf-21e903b147bc",
+      "name": "L34 Inventory",
+      "credentials": {
+        "googleApi": {
+          "id": "WQSxS9OZwcmrbYlL",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "CRITICAL COMMAND: You MUST execute this tool immediately to apply a tag to the conversation the second the human hand-off criteria are met. You must provide the exact label name as the 'label' parameter. Valid options are: Hot_Lead, Seraya_Inquiry, or Chat_Only.",
+        "method": "POST",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations/{{ $('Webhook').item.json.body.conversation.id }}/labels",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "labels",
+              "value": "={{ [$fromAI(\"label\", \"The exact Chatwoot tag to apply. Must be exactly 'hot_lead', 'seraya_inquiry', or 'support_needed' (lowercase).\")] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        2688,
+        -256
+      ],
+      "id": "02073434-1f8d-498d-a7e4-57bb6c49c163",
+      "name": "apply_chatwoot_label",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "CRITICAL COMMAND: You MUST execute this tool immediately when the lead is qualified and ready for human hand-off. It is used to save the phone_number, preferred_contact_time, preferred_contact_method, and set qualification_status to 'qualified'. You must run this FIRST before applying any labels.",
+        "method": "PUT",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/contacts/{{ $('Webhook').item.json.body.sender.id || $('Webhook').item.json.body.meta.sender.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"custom_attributes\": {\n    \"extracted_phone\": \"{{ $fromAI('extracted_phone', 'EXTRACT the phone number in E.164 format (e.g., +2010...).', 'string') }}\",\n    \"target_project\": \"{{ $fromAI('target_project', 'Project name. Leave empty if unknown.', 'string') }}\",\n    \"requested_area\": \"{{ $fromAI('requested_area', 'Area size. Leave empty if unknown.', 'string') }}\",\n    \"preferred_floor\": \"{{ $fromAI('preferred_floor', 'Floor. Leave empty if unknown.', 'string') }}\",\n    \"preferred_contact_method\": \"{{ $fromAI('preferred_contact_method', 'Phone call or WhatsApp', 'string') }}\",\n    \"preferred_contact_time\": \"{{ $fromAI('preferred_contact_time', 'Contact time', 'string') }}\",\n    \"qualification_status\": \"{{ $fromAI('qualification_status', 'Must be exactly: qualified', 'string') }}\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        2816,
+        -256
+      ],
+      "id": "a8491150-e091-47ed-bf47-526acd185928",
+      "name": "update_custom_attributes",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4de2f8aa-c032-49d6-9c11-b6c4278a37f4",
+              "leftValue": "={{ $json.body.conversation.messages[0].attachments }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -192,
+        -480
+      ],
+      "id": "32879198-843d-4599-9e47-b8ac39489c16",
+      "name": "attachment?",
+      "alwaysOutputData": false,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.body.conversation.messages[0].attachments[0].data_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {}
+          },
+          "sendCredentialsOnCrossOriginRedirect": true
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        32,
+        -560
+      ],
+      "id": "3787ce10-6499-4d82-9aad-68cb2d936e4c",
+      "name": "HTTP Request1",
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 1500,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.conversation.messages[0].attachments[0].file_type }}",
+                    "rightValue": "audio",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "fa1d72d1-a03e-476c-9964-0839b1414742"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Audio"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "cf94d697-1dad-4a83-bbea-9fb8c66a5d69",
+                    "leftValue": "={{ $json.body.conversation.messages[0].attachments[0].file_type }}",
+                    "rightValue": "image",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Image"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -560
+      ],
+      "id": "2065b3d9-3952-4314-8d99-98ab48db21ca",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3.1-flash-lite",
+          "mode": "list",
+          "cachedResultName": "models/gemini-3.1-flash-lite"
+        },
+        "audioUrls": "={{ $json.body.conversation.messages[0].attachments[0].data_url }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        -656
+      ],
+      "id": "07847109-8536-4703-8eea-c5de03b79543",
+      "name": "Transcribe a recording",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "7GQpdmKeqlp8Y2vw",
+          "name": "Google Gemini(PaLM) Api account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3.1-flash-lite",
+          "mode": "list",
+          "cachedResultName": "models/gemini-3.1-flash-lite"
+        },
+        "imageUrls": "={{ $json.body.conversation.messages[0].attachments[0].data_url }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        -464
+      ],
+      "id": "b024fbcf-763a-4eec-9fb5-412dc85c7247",
+      "name": "Analyze an image",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "7GQpdmKeqlp8Y2vw",
+          "name": "Google Gemini(PaLM) Api account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2c8aae42-b9a3-48cf-bf03-d3a99221e421",
+              "name": "final_message",
+              "value": "={{ $json.content.parts[0].text }}",
+              "type": "string"
+            },
+            {
+              "id": "e037c4f6-951d-44c3-82ef-e4a502032c9e",
+              "name": "conversation_id",
+              "value": "={{ $('Webhook').item.json.body.conversation.messages[0].conversation_id }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        704,
+        -656
+      ],
+      "id": "de55f843-4f3a-4e05-9b73-04a2d145e182",
+      "name": "Edit Fields Audio"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a3c61f94-4479-4839-b6c3-69897052c6be",
+              "name": "final_message",
+              "value": "=={{ \"[IMAGE UPLOADED BY USER]: \" + $json.content.parts[0].text + \"\\n\\n(Acknowledge this image professionally as part of our real estate consultation.)\" }}",
+              "type": "string"
+            },
+            {
+              "id": "08c47f25-6cf5-490c-8f10-84a67446428e",
+              "name": "conversation_id",
+              "value": "={{ $('Webhook').item.json.body.conversation.messages[0].conversation_id }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        704,
+        -464
+      ],
+      "id": "a8aa749f-edc0-45ff-a018-827d66d150df",
+      "name": "Edit Fields Image"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        928,
+        -560
+      ],
+      "id": "6ebe1126-156e-4a5b-89a0-3165fd71cc8a",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "03328962-07c0-43bf-afbb-c3d7d711d059",
+              "name": "final_message",
+              "value": "={{ $json.final_message || $('Webhook').item.json.body.conversation.messages[0].content }}",
+              "type": "string"
+            },
+            {
+              "id": "6d8e292e-280b-4899-84d0-d8d5ae05a10f",
+              "name": "conversation_id",
+              "value": "={{ $('Webhook').item.json.body.conversation.id }}",
+              "type": "string"
+            },
+            {
+              "id": "943963ec-59d9-4199-ae2d-6614d1d9039f",
+              "name": "",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1152,
+        -480
+      ],
+      "id": "0153a01b-405c-4d89-b929-7fa553a05071",
+      "name": "finalizer"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "849ec9d8-630a-473e-98d4-2033b5beb0ba",
+              "leftValue": "={{ !JSON.stringify($json.body.conversation.labels).includes(\"human_active\") || $json.body.message_type === \"outgoing\" }}",
+              "rightValue": "=bot_active",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -416,
+        -480
+      ],
+      "id": "e8ae9bd1-eda3-4567-9308-caee8f3fdd0b",
+      "name": "bot guardrail"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mamdouh-salem-bilingual-tts-api.hf.space/gradio_api/call/generate",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    \"data\": [\n      $json.output,\n      \"ar\",\n      \"Ana Florence\",\n      1.0\n    ]\n  }\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1904,
+        32
+      ],
+      "name": "1. Send Text to TTS",
+      "id": "b3c49612-a6c6-4331-af28-a4db13c9bd74"
+    },
+    {
+      "parameters": {
+        "url": "=https://mamdouh-salem-bilingual-tts-api.hf.space/gradio_api/call/generate/{{ $json.event_id }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2112,
+        32
+      ],
+      "name": "2. Get TTS Result",
+      "id": "844b82e0-ec9d-4412-abdb-3ea1698c6d99"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.data;\nconst lines = raw.split('\\n').filter(l => l.startsWith('data:'));\nconst lastLine = lines[lines.length - 1].replace('data: ', '');\nconst parsed = JSON.parse(lastLine);\nreturn { audioUrl: parsed[0].url, audioPath: parsed[0].path };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2336,
+        32
+      ],
+      "name": "3. Extract Audio URL",
+      "id": "47e6f60d-c282-4e6f-bb7f-c5f565257e07"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.audioUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2560,
+        32
+      ],
+      "name": "4. Download Audio File",
+      "id": "0f6a1461-0837-41c1-a9ec-dc993ab85a92"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://chatwoot.sakinahegypt.com/api/v1/accounts/1/conversations/{{ $('Webhook').item.json.body.conversation.id }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message_type",
+              "value": "outgoing"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "attachments[]",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2784,
+        48
+      ],
+      "id": "161dc03e-8535-44b0-8f47-6b48809fcd9b",
+      "name": "HTTP Request2",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0TaoxiYN9P7gkNVB",
+          "name": "api access Token"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Webhook": [
+      {
+        "json": {
+          "headers": {
+            "host": "n8n.srv1091696.hstgr.cloud",
+            "user-agent": "rest-client/2.1.0 (linux-musl x86_64) ruby/3.4.4p34",
+            "content-length": "5554",
+            "accept": "application/json",
+            "accept-encoding": "gzip;q=1.0,deflate;q=0.6,identity;q=0.3",
+            "content-type": "application/json",
+            "x-forwarded-for": "172.18.0.1",
+            "x-forwarded-host": "n8n.srv1091696.hstgr.cloud",
+            "x-forwarded-port": "443",
+            "x-forwarded-proto": "https",
+            "x-forwarded-server": "10572944e6c0",
+            "x-real-ip": "172.18.0.1"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "account": {
+              "id": 1,
+              "name": "SAKINAH Developments"
+            },
+            "additional_attributes": {},
+            "content_attributes": {},
+            "content_type": "text",
+            "content": "hello",
+            "conversation": {
+              "additional_attributes": {
+                "chat_id": 1963855929,
+                "business_connection_id": null
+              },
+              "can_reply": true,
+              "channel": "Channel::Telegram",
+              "contact_inbox": {
+                "id": 981,
+                "contact_id": 981,
+                "inbox_id": 2,
+                "source_id": "1963855929",
+                "created_at": "2026-06-30T12:35:49.802Z",
+                "updated_at": "2026-06-30T12:35:49.802Z",
+                "hmac_verified": false,
+                "pubsub_token": "6B6TiHK4UcXJir8QNygwQH6j"
+              },
+              "id": 1052,
+              "inbox_id": 2,
+              "messages": [
+                {
+                  "id": 8708,
+                  "content": "hello",
+                  "account_id": 1,
+                  "inbox_id": 2,
+                  "conversation_id": 1052,
+                  "message_type": 0,
+                  "created_at": 1785241554,
+                  "updated_at": "2026-07-28T12:25:54.370Z",
+                  "private": false,
+                  "status": "sent",
+                  "source_id": "457",
+                  "content_type": "text",
+                  "content_attributes": {},
+                  "sender_type": "Contact",
+                  "sender_id": 981,
+                  "external_source_ids": {},
+                  "additional_attributes": {},
+                  "processed_message_content": "hello",
+                  "sentiment": {},
+                  "conversation": {
+                    "assignee_id": null,
+                    "unread_count": 4,
+                    "last_activity_at": 1785241554,
+                    "contact_inbox": {
+                      "source_id": "1963855929"
+                    }
+                  },
+                  "sender": {
+                    "additional_attributes": {
+                      "username": "Omar_Rateb",
+                      "language_code": "en",
+                      "avatar_url_hash": "0dea8fcf7620d44d344b19b30eb7572ee9f73bbf4001cda37990ad936e69a6f3",
+                      "last_avatar_sync_at": "2026-06-30T12:35:50Z",
+                      "social_telegram_user_id": 1963855929,
+                      "social_telegram_user_name": "Omar_Rateb"
+                    },
+                    "custom_attributes": {
+                      "requested_area": "172-175 م2",
+                      "target_project": "ليورا ريزيدنس",
+                      "extracted_phone": "+201018431725",
+                      "preferred_floor": "الثاني أو الثالث",
+                      "qualification_status": "qualified",
+                      "preferred_contact_time": "غير محدد",
+                      "preferred_contact_method": "واتساب أو هاتفياً"
+                    },
+                    "email": null,
+                    "id": 981,
+                    "identifier": null,
+                    "name": "Omar Rateb",
+                    "phone_number": null,
+                    "thumbnail": "https://chatwoot.sakinahegypt.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBck1CIiwiZXhwIjpudWxsLCJwdXIiOiJibG9iX2lkIn19--40d75d28f5af10090c8b21a6a57b415928c85f54/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBTU0lJYW5CbkJqb0dSVlE2RTNKbGMybDZaVjkwYjE5bWFXeHNXd2RwQWZvdyIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--a9dd7cfb55a750faebb1c8c7a55d9874a8dfc230/file_10.jpg",
+                    "blocked": false,
+                    "type": "contact"
+                  }
+                }
+              ],
+              "labels": [],
+              "meta": {
+                "sender": {
+                  "additional_attributes": {
+                    "username": "Omar_Rateb",
+                    "language_code": "en",
+                    "avatar_url_hash": "0dea8fcf7620d44d344b19b30eb7572ee9f73bbf4001cda37990ad936e69a6f3",
+                    "last_avatar_sync_at": "2026-06-30T12:35:50Z",
+                    "social_telegram_user_id": 1963855929,
+                    "social_telegram_user_name": "Omar_Rateb"
+                  },
+                  "custom_attributes": {
+                    "requested_area": "172-175 م2",
+                    "target_project": "ليورا ريزيدنس",
+                    "extracted_phone": "+201018431725",
+                    "preferred_floor": "الثاني أو الثالث",
+                    "qualification_status": "qualified",
+                    "preferred_contact_time": "غير محدد",
+                    "preferred_contact_method": "واتساب أو هاتفياً"
+                  },
+                  "email": null,
+                  "id": 981,
+                  "identifier": null,
+                  "name": "Omar Rateb",
+                  "phone_number": null,
+                  "thumbnail": "https://chatwoot.sakinahegypt.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBck1CIiwiZXhwIjpudWxsLCJwdXIiOiJibG9iX2lkIn19--40d75d28f5af10090c8b21a6a57b415928c85f54/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBTU0lJYW5CbkJqb0dSVlE2RTNKbGMybDZaVjkwYjE5bWFXeHNXd2RwQWZvdyIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--a9dd7cfb55a750faebb1c8c7a55d9874a8dfc230/file_10.jpg",
+                  "blocked": false,
+                  "type": "contact"
+                },
+                "assignee": null,
+                "assignee_type": null,
+                "team": null,
+                "hmac_verified": false
+              },
+              "status": "pending",
+              "custom_attributes": {},
+              "snoozed_until": null,
+              "unread_count": 4,
+              "first_reply_created_at": null,
+              "priority": null,
+              "waiting_since": 1785241275,
+              "agent_last_seen_at": 0,
+              "contact_last_seen_at": 0,
+              "last_activity_at": 1785241554,
+              "timestamp": 1785241554,
+              "created_at": 1785241275,
+              "updated_at": 1785241554.376244
+            },
+            "created_at": "2026-07-28T12:25:54.370Z",
+            "id": 8708,
+            "inbox": {
+              "id": 2,
+              "name": "Sakinah_Test_Bot"
+            },
+            "message_type": "incoming",
+            "private": false,
+            "sender": {
+              "account": {
+                "id": 1,
+                "name": "SAKINAH Developments"
+              },
+              "additional_attributes": {
+                "username": "Omar_Rateb",
+                "language_code": "en",
+                "avatar_url_hash": "0dea8fcf7620d44d344b19b30eb7572ee9f73bbf4001cda37990ad936e69a6f3",
+                "last_avatar_sync_at": "2026-06-30T12:35:50Z",
+                "social_telegram_user_id": 1963855929,
+                "social_telegram_user_name": "Omar_Rateb"
+              },
+              "avatar": "https://chatwoot.sakinahegypt.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBck1CIiwiZXhwIjpudWxsLCJwdXIiOiJibG9iX2lkIn19--40d75d28f5af10090c8b21a6a57b415928c85f54/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBTU0lJYW5CbkJqb0dSVlE2RTNKbGMybDZaVjkwYjE5bWFXeHNXd2RwQWZvdyIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--a9dd7cfb55a750faebb1c8c7a55d9874a8dfc230/file_10.jpg",
+              "custom_attributes": {
+                "requested_area": "172-175 م2",
+                "target_project": "ليورا ريزيدنس",
+                "extracted_phone": "+201018431725",
+                "preferred_floor": "الثاني أو الثالث",
+                "qualification_status": "qualified",
+                "preferred_contact_time": "غير محدد",
+                "preferred_contact_method": "واتساب أو هاتفياً"
+              },
+              "email": null,
+              "id": 981,
+              "identifier": null,
+              "name": "Omar Rateb",
+              "phone_number": null,
+              "thumbnail": "https://chatwoot.sakinahegypt.com/rails/active_storage/representations/redirect/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaHBBck1CIiwiZXhwIjpudWxsLCJwdXIiOiJibG9iX2lkIn19--40d75d28f5af10090c8b21a6a57b415928c85f54/eyJfcmFpbHMiOnsibWVzc2FnZSI6IkJBaDdCem9MWm05eWJXRjBTU0lJYW5CbkJqb0dSVlE2RTNKbGMybDZaVjkwYjE5bWFXeHNXd2RwQWZvdyIsImV4cCI6bnVsbCwicHVyIjoidmFyaWF0aW9uIn19--a9dd7cfb55a750faebb1c8c7a55d9874a8dfc230/file_10.jpg",
+              "blocked": false
+            },
+            "source_id": "457",
+            "event": "message_created"
+          },
+          "webhookUrl": "https://n8n.srv1091696.hstgr.cloud/webhook/chatwoot-ai-bot",
+          "executionMode": "production"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "bot guardrail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "1. Send Text to TTS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Liora Inventory": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seraya Inventory": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "L34 Inventory": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "apply_chatwoot_label": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "update_custom_attributes": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "attachment?": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "finalizer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Transcribe a recording",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Analyze an image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe a recording": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze an image": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields Audio": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields Image": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "finalizer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "finalizer": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "bot guardrail": {
+      "main": [
+        [
+          {
+            "node": "attachment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Send Text to TTS": {
+      "main": [
+        [
+          {
+            "node": "2. Get TTS Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Get TTS Result": {
+      "main": [
+        [
+          {
+            "node": "3. Extract Audio URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Extract Audio URL": {
+      "main": [
+        [
+          {
+            "node": "4. Download Audio File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Download Audio File": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "f9a172c3-6770-480f-b567-7f577e100823",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a190817e3f9e35da494c229774f726dcae24c432f4b1be34ac1e47420d9b567e"
+  },
+  "nodeGroups": [],
+  "id": "48NXDpqilpYMW92Y",
+  "tags": []
+}

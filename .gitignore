@@ -18,3 +18,9 @@ node_modules/
 !.env.example
 backups/
 storage/
+
+# ChatWoot local/PII
+ChatWoot-System/Chatwoot Database.xlsx
+*.xlsx
+
+Sakinah-Connect-deploy.zip
