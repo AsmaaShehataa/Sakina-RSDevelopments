@@ -66,7 +66,19 @@ function errorResponse(e: unknown): Response {
     return Response.json({ error: { code: err.code, message: err.message, details: err.details ?? null } }, { status: err.status, headers: { "cache-control": "no-store" } });
   }
   console.error("Unhandled API error:", err);
-  return Response.json({ error: { code: "temporary_failure", message: "Something went wrong on our side. Please retry.", details: null } }, { status: 500, headers: { "cache-control": "no-store" } });
+  const reveal = process.env.REVEAL_ERRORS === "true";
+  const detailMsg =
+    reveal && err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : null;
+  return Response.json(
+    {
+      error: {
+        code: "temporary_failure",
+        message: "Something went wrong on our side. Please retry.",
+        details: detailMsg ? { debug: detailMsg } : null,
+      },
+    },
+    { status: 500, headers: { "cache-control": "no-store" } },
+  );
 }
 
 function toResponse(r: Result): Response {

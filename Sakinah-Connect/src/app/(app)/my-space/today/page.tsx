@@ -9,7 +9,7 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
-import { post, useApi } from "@/lib/client/api";
+import { newKey, post, useApi } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
 import { useCrumbs } from "@/components/shell";
 import { useSession, useToast } from "@/components/providers";

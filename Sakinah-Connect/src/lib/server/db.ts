@@ -16,9 +16,28 @@ const g = globalThis as unknown as { __sbPool?: Pool };
 
 export function pool(): Pool {
   if (!g.__sbPool) {
-    const url = process.env.DATABASE_URL;
-    if (!url) throw new Error("DATABASE_URL is not set");
-    g.__sbPool = new Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30_000 });
+    const raw = process.env.DATABASE_URL;
+    if (!raw) throw new Error("DATABASE_URL is not set");
+    // Hostinger (and similar hosts) often MITM or present a chain Node rejects as
+    // "self-signed certificate in certificate chain". Strip sslmode from the URL so
+    // pg-connection-string cannot override our ssl option, then force TLS without CA pin
+    // for managed Postgres / any non-local URL (or when PGSSL_INSECURE=true).
+    const url = raw.replace(/[?&]sslmode=[^&]*/gi, "").replace(/\?&/, "?").replace(/[?&]$/, "");
+    const isLocal = /@(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url);
+    const useInsecureSsl =
+      process.env.PGSSL_INSECURE === "true" ||
+      process.env.PGSSL_INSECURE === "1" ||
+      /supabase\.(co|com)/i.test(url) ||
+      /neon\.tech/i.test(url) ||
+      (!isLocal && /sslmode=/i.test(raw));
+    g.__sbPool = new Pool({
+      connectionString: url,
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      ...(useInsecureSsl || (!isLocal && process.env.NODE_ENV === "production")
+        ? { ssl: { rejectUnauthorized: false } }
+        : null),
+    });
     g.__sbPool.on("error", (e) => console.error("pg pool error", e.message));
   }
   return g.__sbPool;
