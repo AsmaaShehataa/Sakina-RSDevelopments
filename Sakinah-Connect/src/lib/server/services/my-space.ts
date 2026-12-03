@@ -123,7 +123,7 @@ export async function listPersonalProjects(actor: Actor, qy: { archived?: string
   let sql = `
     select p.*,
            (select count(*)::int from personal_tasks t where t.personal_project_id=p.id) as task_total,
-           (select count(*)::int from personal_tasks t where t.personal_project_id=p.id and t.stage='successfully_done') as task_done,
+           (select count(*)::int from personal_tasks t where t.personal_project_id=p.id and t.stage='completed') as task_done,
            (select count(*)::int from personal_project_task_links l where l.personal_project_id=p.id) as linked_total
       from personal_projects p
      where p.workspace_id=$1 and p.owner_id=$2
@@ -142,7 +142,7 @@ export async function getPersonalProject(actor: Actor, id: string) {
     pool(),
     `select p.*,
             (select count(*)::int from personal_tasks t where t.personal_project_id=p.id) as task_total,
-            (select count(*)::int from personal_tasks t where t.personal_project_id=p.id and t.stage='successfully_done') as task_done,
+            (select count(*)::int from personal_tasks t where t.personal_project_id=p.id and t.stage='completed') as task_done,
             (select count(*)::int from personal_project_task_links l where l.personal_project_id=p.id) as linked_total
        from personal_projects p
       where p.id=$1 and p.workspace_id=$2 and p.owner_id=$3`,

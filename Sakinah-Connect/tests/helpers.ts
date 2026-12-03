@@ -82,14 +82,13 @@ export async function makeTask(fx: Fx, w: { project: any; milestone: any }, over
   });
 }
 
-/** Drive a task to Ready for Review through the real services. */
-export async function makeReady(fx: Fx, w: { project: any; milestone: any }, over: Record<string, unknown> = {}) {
+/** Drive a task to In Progress with its acceptance condition passed, through the real services. */
+export async function makeStarted(fx: Fx, w: { project: any; milestone: any }, over: Record<string, unknown> = {}) {
   let t = await makeTask(fx, w, over);
   t = await changeStage(fx.engineer, t.id, { to: "in_progress", expected_version: t.version });
   const checks = await q(pool(), `select * from checks where task_id=$1 and deleted_at is null`, [t.id]);
   for (const ch of checks) await recordCheckResult(fx.engineer, ch.id, { expected_version: ch.version, status: "passed" });
   t = await one(pool(), `select * from tasks where id=$1`, [t.id]);
-  t = await changeStage(fx.engineer, t.id, { to: "ready_for_review", expected_version: t.version });
   return t;
 }
 

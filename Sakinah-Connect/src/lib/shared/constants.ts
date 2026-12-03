@@ -1,17 +1,8 @@
 // Shared (server + client) domain constants. Nothing here touches the database.
 
-export const STAGES = [
-  "todo",
-  "in_progress",
-  "ready_for_review",
-  "in_review",
-  "needs_changes",
-  "successfully_done",
-] as const;
+/** Task statuses: exactly three. (The old review workflow was removed in migration 023.) */
+export const STAGES = ["todo", "in_progress", "completed"] as const;
 export type Stage = (typeof STAGES)[number];
-
-/** @deprecated legacy alias used during migration of old strings */
-export const LEGACY_APPROVED_STAGE = "approved" as const;
 
 export const SPRINT_STATUSES = ["planning", "current", "closed"] as const;
 export type SprintStatus = (typeof SPRINT_STATUSES)[number];
@@ -21,57 +12,19 @@ export const DEFAULT_SPRINT_DAYS = 14;
 export const STAGE_LABELS: Record<Stage, string> = {
   todo: "To Do",
   in_progress: "In Progress",
-  ready_for_review: "Ready for Review",
-  in_review: "In Review",
-  needs_changes: "Needs Changes",
-  successfully_done: "Successfully Done",
+  completed: "Completed",
 };
 
-/** Review destinations — project administrator / eligible reviewer (not global role). */
-export const OWNER_ONLY_STAGES: readonly Stage[] = ["in_review", "needs_changes", "successfully_done"];
-export const REVIEW_ONLY_STAGES = OWNER_ONLY_STAGES;
-export const REVIEWED_STAGES: readonly Stage[] = ["ready_for_review", "in_review", "successfully_done"];
-
-export type TransitionRule = { adminOnly: boolean; reopen?: boolean };
+/** Board columns (same as STAGES). */
+export const BOARD_STAGES = STAGES;
 
 /**
- * Permitted status moves. `adminOnly` = project administrator (owner / sprint admin / dept admin / super admin).
- * Assignee may take non-adminOnly transitions when assigned.
+ * Status changes are free between the three statuses (To Do ⇄ In Progress ⇄ Completed).
+ * Who may make them is decided on the server: the assignee / collaborators / project members, or an administrator.
  */
-/** Simplified board statuses: To-do · In progress · Completed */
-export const BOARD_STAGES = ["todo", "in_progress", "successfully_done"] as const satisfies readonly Stage[];
-
-export const TRANSITIONS: Partial<Record<Stage, Partial<Record<Stage, TransitionRule>>>> = {
-  todo: {
-    in_progress: { adminOnly: false },
-    successfully_done: { adminOnly: false },
-  },
-  in_progress: {
-    todo: { adminOnly: false },
-    ready_for_review: { adminOnly: false },
-    successfully_done: { adminOnly: false },
-  },
-  ready_for_review: {
-    in_progress: { adminOnly: false },
-    in_review: { adminOnly: true },
-    needs_changes: { adminOnly: true },
-    successfully_done: { adminOnly: true },
-  },
-  in_review: {
-    needs_changes: { adminOnly: true },
-    successfully_done: { adminOnly: true },
-  },
-  needs_changes: {
-    in_progress: { adminOnly: false },
-    /** Assignee can re-submit the same task after addressing feedback. */
-    ready_for_review: { adminOnly: false },
-  },
-  successfully_done: {
-    todo: { adminOnly: false, reopen: true },
-    in_progress: { adminOnly: false, reopen: true },
-    needs_changes: { adminOnly: true, reopen: true },
-  },
-};
+export function isStage(v: unknown): v is Stage {
+  return typeof v === "string" && (STAGES as readonly string[]).includes(v);
+}
 
 /** Numeric priorities: 5 High, 3 Medium, 1 Low */
 export const PRIORITIES = [5, 3, 1] as const;
@@ -185,11 +138,7 @@ export function isPreviewable(mime: string) {
 
 export const NOTIFICATION_KINDS = [
   "assigned",
-  "ready_for_review",
-  "needs_changes",
-  "successfully_done",
-  "approved", // legacy stored kind
-  "review_invalidated",
+  "completed",
   "comment",
   "mention",
   "blocker_resolved",

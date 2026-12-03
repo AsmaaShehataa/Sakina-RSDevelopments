@@ -246,11 +246,8 @@ export async function adminDashboard(actor: Actor, qy: Record<string, string>) {
     `select count(*)::int as total,
             count(*) filter (where t.stage='todo')::int as todo,
             count(*) filter (where t.stage='in_progress')::int as in_progress,
-            count(*) filter (where t.stage='ready_for_review')::int as ready_for_review,
-            count(*) filter (where t.stage='in_review')::int as in_review,
-            count(*) filter (where t.stage='needs_changes')::int as needs_changes,
-            count(*) filter (where t.stage='successfully_done')::int as successfully_done,
-            count(*) filter (where t.due_date is not null and t.stage <> 'successfully_done' and t.due_date < current_date)::int as overdue
+            count(*) filter (where t.stage='completed')::int as completed,
+            count(*) filter (where t.due_date is not null and t.stage <> 'completed' and t.due_date < current_date)::int as overdue
        from tasks t
        join projects p on p.id=t.project_id
       where ${taskFilter}`,

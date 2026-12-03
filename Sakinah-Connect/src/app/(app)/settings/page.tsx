@@ -1,49 +1,152 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Copy, Plus } from "lucide-react";
-import { ApiError, invalidateAll, newKey, patch, post, useApi } from "@/lib/client/api";
-import { useT } from "@/lib/client/i18n";
+import { Copy, Monitor, Moon, Plus, Sun } from "lucide-react";
+import { api, ApiError, invalidateAll, newKey, patch, post, useApi } from "@/lib/client/api";
+import { useT, type Lang } from "@/lib/client/i18n";
 import { fmtTime } from "@/lib/shared/format";
+import { useThemePref, type ThemePref } from "@/lib/client/theme";
+import { resolveSettingsLocation, settingsHref, type AdminSection, type SettingsTab } from "@/lib/client/settings-nav";
 import { useCrumbs } from "@/components/shell";
 import { useConfirm, useSession, useToast } from "@/components/providers";
+import { AdminOverview } from "@/components/admin-overview";
+import { DepartmentsPanel } from "@/components/departments-panel";
 import { Avatar, Chip, Empty, ErrorState, Field, Modal, Spinner, Tabs } from "@/components/ui";
 
-type Tab = "workspace" | "members" | "account" | "deleted";
-
+// Settings = two top-level tabs:
+//   General settings (everyone): Appearance (theme), Language, Account (password + notifications)
+//   Admin settings (Super Admin only): Overview, Departments, Workspace, Members, Deleted items
+// Deep links: /settings?tab=general&section=account, /settings?tab=admin&section=members, ...
+// Legacy /settings?tab=workspace|members|deleted|account still land in the right place (see settings-nav.ts).
 export default function SettingsPage() {
   const { t } = useT();
   const sp = useSearchParams();
   const router = useRouter();
-  const initial = (sp.get("tab") as Tab) || "workspace";
-  const [tab, setTab] = useState<Tab>(["workspace", "members", "account", "deleted"].includes(initial) ? initial : "workspace");
+  const { isAdmin } = useSession();
+  const { tab, section } = resolveSettingsLocation(sp.get("tab"), sp.get("section"), isAdmin);
   useCrumbs([{ label: t("nav.settings") }]);
 
-  const onTab = (v: Tab) => {
-    setTab(v);
-    router.replace(`/settings?tab=${v}`, { scroll: false });
-  };
+  const go = (nextTab: SettingsTab, nextSection?: string) => router.replace(settingsHref(nextTab, nextSection), { scroll: false });
+
+  const tabs: { id: SettingsTab; label: string }[] = [{ id: "general", label: t("stg.tab.general") }];
+  if (isAdmin) tabs.push({ id: "admin", label: t("stg.tab.admin") });
 
   return (
     <div className="page stack" style={{ gap: 16 }}>
       <div className="page-head">
         <h1>{t("nav.settings")}</h1>
       </div>
+      <Tabs label={t("nav.settings")} value={tab} onChange={(v) => go(v)} tabs={tabs} />
+      {tab === "general" && <GeneralSettings focus={section} />}
+      {tab === "admin" && isAdmin && <AdminSettings section={section as AdminSection} onSection={(s) => go("admin", s)} />}
+    </div>
+  );
+}
+
+function GeneralSettings({ focus }: { focus: string }) {
+  useEffect(() => {
+    if (focus) document.getElementById(`settings-${focus}`)?.scrollIntoView({ block: "start" });
+  }, [focus]);
+  return (
+    <div className="stack" style={{ gap: 16, maxWidth: 520 }}>
+      <AppearanceCard />
+      <LanguageCard />
+      <AccountTab />
+    </div>
+  );
+}
+
+function AppearanceCard() {
+  const { t } = useT();
+  const [pref, setPref] = useThemePref();
+  const options: { id: ThemePref; icon: typeof Sun }[] = [
+    { id: "light", icon: Sun },
+    { id: "dark", icon: Moon },
+    { id: "system", icon: Monitor },
+  ];
+  return (
+    <section id="settings-appearance" className="card">
+      <strong style={{ display: "block", marginBottom: 4 }}>{t("stg.appearance")}</strong>
+      <p className="muted small" style={{ marginTop: 0, marginBottom: 12 }}>
+        {t("stg.appearance_hint")}
+      </p>
+      <div className="row gap8" role="radiogroup" aria-label={t("stg.appearance")} style={{ flexWrap: "wrap" }}>
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={pref === o.id}
+            className={`btn${pref === o.id ? " primary" : ""}`}
+            onClick={() => setPref(o.id)}
+          >
+            <o.icon size={14} /> {t(`stg.theme.${o.id}`)}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function LanguageCard() {
+  const { t, lang, setLang } = useT();
+  const { refresh } = useSession();
+  const { error } = useToast();
+  const choose = async (l: Lang) => {
+    if (l === lang) return;
+    try {
+      // Same preference call the header language menu uses.
+      await api("PATCH", "/me/preferences", { language: l });
+      setLang(l);
+      refresh();
+    } catch (err) {
+      error(err);
+    }
+  };
+  return (
+    <section id="settings-language" className="card">
+      <strong style={{ display: "block", marginBottom: 4 }}>{t("stg.language")}</strong>
+      <p className="muted small" style={{ marginTop: 0, marginBottom: 12 }}>
+        {t("stg.language_hint")}
+      </p>
+      <div className="row gap8" role="radiogroup" aria-label={t("stg.language")}>
+        {(
+          [
+            { id: "en", label: "English" },
+            { id: "ar", label: "العربية" },
+          ] as { id: Lang; label: string }[]
+        ).map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={lang === o.id} className={`btn${lang === o.id ? " primary" : ""}`} onClick={() => choose(o.id)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AdminSettings({ section, onSection }: { section: AdminSection; onSection: (s: AdminSection) => void }) {
+  const { t } = useT();
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      <div className="muted small">{t("stg.admin_hint")}</div>
       <Tabs
-        label={t("nav.settings")}
-        value={tab}
-        onChange={onTab}
+        label={t("stg.tab.admin")}
+        value={section}
+        onChange={onSection}
         tabs={[
+          { id: "overview", label: t("stg.section.overview") },
+          { id: "departments", label: t("departments.title") },
           { id: "workspace", label: t("settings.tab.workspace") },
           { id: "members", label: t("settings.tab.members") },
-          { id: "account", label: t("settings.tab.account") },
           { id: "deleted", label: t("settings.tab.deleted") },
         ]}
       />
-      {tab === "workspace" && <WorkspaceTab />}
-      {tab === "members" && <MembersTab />}
-      {tab === "account" && <AccountTab />}
-      {tab === "deleted" && <DeletedTab />}
+      {section === "overview" && <AdminOverview />}
+      {section === "departments" && <DepartmentsPanel />}
+      {section === "workspace" && <WorkspaceTab />}
+      {section === "members" && <MembersTab />}
+      {section === "deleted" && <DeletedTab />}
     </div>
   );
 }
@@ -331,7 +434,8 @@ function AccountTab() {
   };
 
   return (
-    <div className="stack" style={{ gap: 16, maxWidth: 480 }}>
+    <div id="settings-account" className="stack" style={{ gap: 16 }}>
+      <strong className="small muted">{t("stg.account")}</strong>
       <form className="card" onSubmit={savePw}>
         <strong style={{ display: "block", marginBottom: 12 }}>{t("settings.change_password")}</strong>
         <Field label={t("settings.current_password")} required>
@@ -376,19 +480,7 @@ function DeletedTab() {
       refresh();
       invalidateAll();
     } catch (e) {
-      const ae = e as ApiError;
-      if (ae.code === "reopen_confirmation_required") {
-        const again = await confirm({ title: t("task.reopen_title"), message: ae.message, confirmLabel: t("task.reopen_confirm") });
-        if (!again) return;
-        try {
-          await post("/deleted/restore", { kind: item.kind, id: item.id, restore_parents: true, confirm_reopen: true }, newKey());
-          toast(t("settings.restored"), "success");
-          refresh();
-          invalidateAll();
-        } catch (e2) {
-          error(e2);
-        }
-      } else error(e);
+      error(e);
     }
   };
 

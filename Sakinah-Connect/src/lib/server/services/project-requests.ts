@@ -282,7 +282,7 @@ export async function removeProjectMemberRoute(actor: Actor, projectId: string, 
     }
     const active = await one(
       c,
-      `select count(*)::int as n from tasks where project_id=$1 and assignee_id=$2 and deleted_at is null and stage <> 'successfully_done'`,
+      `select count(*)::int as n from tasks where project_id=$1 and assignee_id=$2 and deleted_at is null and stage <> 'completed'`,
       [projectId, memberId],
     );
     if (active.n > 0) throw invalid("Reassign or unassign active tasks before removing this member.");

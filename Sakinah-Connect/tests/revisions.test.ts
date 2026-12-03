@@ -6,61 +6,36 @@ import { addCheck, recordCheckResult, addBlocker } from "@/lib/server/services/c
 import { restoreItem } from "@/lib/server/services/trash";
 import { deleteSubtask } from "@/lib/server/services/subtasks";
 import { uploadAttachment } from "@/lib/server/services/attachments";
-import { listNotifications } from "@/lib/server/readmodels";
-import { fixture, world, makeTask, makeReady, fresh, rejects, createSubtask, updateSubtask } from "./helpers";
+import { fixture, world, makeTask, makeStarted, fresh, rejects, createSubtask, updateSubtask } from "./helpers";
 
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
 
-describe("9. Material edits reopen reviewed work", () => {
-  it("explains the consequence first, then reopens atomically, invalidates the review and notifies the Owner", async () => {
+describe("9. Editing tasks (no review, no reopening)", () => {
+  it("material edits advance the revision but never change the status", async () => {
     const fx = await fixture();
-    const t = await makeReady(fx, await world(fx));
-    const e = await rejects(updateTask(fx.engineer, t.id, { expected_version: t.version, expected_result: "Valid rows are saved once; duplicates are flagged." }));
-    expect(e.code).toBe("reopen_confirmation_required");
-    expect((await fresh(t.id)).stage).toBe("ready_for_review"); // nothing changed yet
-
-    await updateTask(fx.engineer, t.id, { expected_version: t.version, expected_result: "Valid rows are saved once; duplicates are flagged.", confirm_reopen: true });
-    const after = await fresh(t.id);
-    expect(after.stage).toBe("in_progress");
-    expect(after.content_revision).toBe(t.content_revision + 1);
-    const snap = await one(pool(), `select * from review_snapshots where task_id=$1`, [t.id]);
-    expect(snap.valid).toBe(false);
-    const inbox = await listNotifications(pool(), fx.owner);
-    expect(inbox.items.some((n: any) => n.kind === "review_invalidated")).toBe(true);
-    const hist = await q(pool(), `select action from activity where task_id=$1`, [t.id]);
-    expect(hist.map((h) => h.action)).toEqual(expect.arrayContaining(["task.review_invalidated", "task.updated"]));
+    const t = await makeStarted(fx, await world(fx));
+    const u = await updateTask(fx.engineer, t.id, { expected_version: t.version, expected_result: "Valid rows are saved once; duplicates are flagged." });
+    expect(u.stage).toBe("in_progress");
+    expect(u.content_revision).toBe(t.content_revision + 1);
   });
 
-  it("reopens Approved work and its parents when the Owner edits it", async () => {
+  it("editing Completed work keeps it Completed and keeps its parents complete", async () => {
     const fx = await fixture();
     const w = await world(fx);
-    const t = await makeReady(fx, w);
-    const a = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
+    const t = await makeStarted(fx, w);
+    const a = await changeStage(fx.owner, t.id, { to: "completed", expected_version: t.version });
     expect((await one(pool(), `select completed_at from milestones where id=$1`, [w.milestone.id])).completed_at).not.toBeNull();
-    await updateTask(fx.owner, a.id, { expected_version: a.version, description: "Now also handles CSV.", confirm_reopen: true });
-    expect((await fresh(t.id)).stage).toBe("in_progress");
-    expect((await one(pool(), `select completed_at from milestones where id=$1`, [w.milestone.id])).completed_at).toBeNull();
-    expect((await one(pool(), `select completed_at from projects where id=$1`, [w.project.id])).completed_at).toBeNull();
+    await updateTask(fx.owner, a.id, { expected_version: a.version, description: "Now also handles CSV." });
+    expect((await fresh(t.id)).stage).toBe("completed");
+    expect((await one(pool(), `select completed_at from milestones where id=$1`, [w.milestone.id])).completed_at).not.toBeNull();
   });
 
-  it("harmless planning and comment changes do not invalidate acceptance", async () => {
+  it("planning edits do not touch the revision", async () => {
     const fx = await fixture();
-    const t = await makeReady(fx, await world(fx));
+    const t = await makeStarted(fx, await world(fx));
     const u = await updateTask(fx.owner, t.id, { expected_version: t.version, priority: 5, due_date: "2026-12-01", classification: "bug" });
-    expect(u.stage).toBe("ready_for_review");
+    expect(u.stage).toBe("in_progress");
     expect(u.content_revision).toBe(t.content_revision);
-    expect((await one(pool(), `select valid from review_snapshots where task_id=$1`, [t.id])).valid).toBe(true);
-    const done = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: u.version });
-    expect(done.stage).toBe("successfully_done");
-  });
-
-  it("rejects a stale approval without losing the Owner's comment text on the client", async () => {
-    const fx = await fixture();
-    const t = await makeReady(fx, await world(fx));
-    await updateTask(fx.engineer, t.id, { expected_version: t.version, description: "Changed while reviewing", confirm_reopen: true });
-    const e = await rejects(changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version, expected_review_version: t.review_version }));
-    expect(["conflict", "invalid_transition", "stale_review"]).toContain(e.code);
-    expect((await fresh(t.id)).stage).toBe("in_progress");
   });
 
   it("rejects stale writes with a recoverable conflict", async () => {
@@ -86,57 +61,47 @@ describe("10. Test results bind to the tested revision", () => {
     const after = await fresh(t.id);
     expect(r.tested_content_revision).toBe(after.content_revision);
     expect(after.content_revision).toBe(before.content_revision); // implementation revision untouched
-    expect(after.review_version).toBeGreaterThan(before.review_version); // integrity advanced
     expect(r.tested_build).toBe("build-42");
 
     await updateTask(fx.engineer, t.id, { expected_version: after.version, description: "Reworked implementation" });
-    const e = await rejects(changeStage(fx.engineer, t.id, { to: "ready_for_review", expected_version: (await fresh(t.id)).version }));
-    expect(e.details.issues.map((i: any) => i.code)).toContain("check_outdated");
+    const changed = await fresh(t.id);
+    expect(changed.content_revision).toBeGreaterThan(after.content_revision);
+    expect(changed.stage).toBe("in_progress");
   });
 
-  it("evidence changes advance integrity (not the implementation revision) and invalidate reviewed snapshots", async () => {
+  it("evidence changes never change the status", async () => {
     const fx = await fixture();
-    const t = await makeReady(fx, await world(fx));
-    const e = await rejects(uploadAttachment(fx.engineer, t.id, { name: "proof.png", type: "image/png", bytes: png }));
-    expect(e.code).toBe("reopen_confirmation_required");
-    await uploadAttachment(fx.engineer, t.id, { name: "proof.png", type: "image/png", bytes: png }, { confirmReopen: true });
+    const t = await makeStarted(fx, await world(fx));
+    await uploadAttachment(fx.engineer, t.id, { name: "proof.png", type: "image/png", bytes: png });
     const a = await fresh(t.id);
     expect(a.content_revision).toBe(t.content_revision);
-    expect(a.review_version).toBeGreaterThan(t.review_version);
     expect(a.stage).toBe("in_progress");
-    // unrelated comment attachments do not touch review
-    const t2 = await makeReady(fx, await world(fx, { prefix: "ZZ" }));
-    await uploadAttachment(fx.engineer, t2.id, { name: "note.png", type: "image/png", bytes: png }, { forComment: true });
-    expect((await fresh(t2.id)).stage).toBe("ready_for_review");
   });
 });
 
 describe("8. Moves, delete/restore and archive", () => {
-  it("same-project moves keep review validity; cross-project moves invalidate it", async () => {
+  it("moves keep the task status, including across projects", async () => {
     const fx = await fixture();
     const w = await world(fx);
     const m2 = await createMilestone(fx.owner, { project_id: w.project.id, title: "Second", outcome: "More" });
-    const t = await makeReady(fx, w);
+    const t = await makeStarted(fx, w);
     const moved = await moveTask(fx.engineer, t.id, { expected_version: t.version, milestone_id: m2.id });
-    expect(moved.stage).toBe("ready_for_review");
+    expect(moved.stage).toBe("in_progress");
     expect(moved.key).toBe(t.key);
-    expect((await one(pool(), `select valid from review_snapshots where task_id=$1`, [t.id])).valid).toBe(true);
 
+    await pool().query(`update sprints set status='planning' where id=$1`, [w.sprint.id]); // only one Current sprint at a time
     const other = await world(fx, { prefix: "OT" });
-    const e = await rejects(moveTask(fx.engineer, t.id, { expected_version: moved.version, milestone_id: other.milestone.id }));
-    expect(e.code).toBe("reopen_confirmation_required");
-    const x = await moveTask(fx.engineer, t.id, { expected_version: moved.version, milestone_id: other.milestone.id, confirm_reopen: true });
+    const x = await moveTask(fx.engineer, t.id, { expected_version: moved.version, milestone_id: other.milestone.id });
     expect(x.project_id).toBe(other.project.id);
     expect(x.stage).toBe("in_progress");
     expect(x.key).toBe(t.key);
-    expect((await one(pool(), `select valid from review_snapshots where task_id=$1`, [t.id])).valid).toBe(false);
   });
 
-  it("restores a deleted Approved task to In Progress and requires explicit parent restoration", async () => {
+  it("restores a deleted Completed task as Completed and requires explicit parent restoration", async () => {
     const fx = await fixture();
     const w = await world(fx);
-    const t = await makeReady(fx, w);
-    await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
+    const t = await makeStarted(fx, w);
+    await changeStage(fx.owner, t.id, { to: "completed", expected_version: t.version });
     await deleteProject(fx.owner, w.project.id, true);
 
     const e = await rejects(restoreItem(fx.owner, "task", t.id));
@@ -145,59 +110,52 @@ describe("8. Moves, delete/restore and archive", () => {
     await restoreItem(fx.owner, "task", t.id, { restore_parents: true });
     const r = await fresh(t.id);
     expect(r.deleted_at).toBeNull();
-    expect(r.stage).toBe("in_progress");
-    expect((await one(pool(), `select completed_at from milestones where id=$1`, [w.milestone.id])).completed_at).toBeNull();
+    expect(r.stage).toBe("completed");
   });
 
-  it("restoring a whole project returns its batch, with Approved tasks back In Progress", async () => {
+  it("restoring a whole project returns its batch with every task in its previous status", async () => {
     const fx = await fixture();
     const w = await world(fx);
-    const t = await makeReady(fx, w);
-    await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
-    await createSubtask(fx.engineer, t.id, { title: "x" }).catch(() => null);
+    const t = await makeStarted(fx, w);
+    await changeStage(fx.owner, t.id, { to: "completed", expected_version: t.version });
     await deleteProject(fx.owner, w.project.id, true);
     const r = await restoreItem(fx.owner, "project", w.project.id);
     expect(r.restored!.tasks).toBe(1);
-    expect((await fresh(t.id)).stage).toBe("in_progress");
+    expect((await fresh(t.id)).stage).toBe("completed");
   });
 
-  it("restoring a Subtask into reviewed work is a material change", async () => {
+  it("restoring a Subtask works without confirmation", async () => {
     const fx = await fixture();
     const w = await world(fx);
     let t = await makeTask(fx, w);
     t = await changeStage(fx.engineer, t.id, { to: "in_progress", expected_version: t.version });
     const s = await createSubtask(fx.engineer, t.id, { title: "Parse rows" });
     await deleteSubtask(fx.engineer, s.id);
-    const ch = await one(pool(), `select * from checks where task_id=$1`, [t.id]);
-    await recordCheckResult(fx.engineer, ch.id, { expected_version: ch.version, status: "passed" });
-    t = await changeStage(fx.engineer, t.id, { to: "ready_for_review", expected_version: (await fresh(t.id)).version });
-    const e = await rejects(restoreItem(fx.engineer, "subtask", s.id));
-    expect(e.code).toBe("reopen_confirmation_required");
-    await restoreItem(fx.engineer, "subtask", s.id, { confirm_reopen: true });
+    await restoreItem(fx.engineer, "subtask", s.id);
     expect((await fresh(t.id)).stage).toBe("in_progress");
+    expect((await one(pool(), `select deleted_at from subtasks where id=$1`, [s.id])).deleted_at).toBeNull();
   });
 
-  it("archived projects are read-only until restored, and archive/restore preserves approvals", async () => {
+  it("archived projects are read-only until restored, and archive/restore preserves completion", async () => {
     const fx = await fixture();
     const w = await world(fx);
-    const t = await makeReady(fx, w);
-    const a = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
+    const t = await makeStarted(fx, w);
+    const a = await changeStage(fx.owner, t.id, { to: "completed", expected_version: t.version });
     await archiveProject(fx.owner, w.project.id, true);
     expect((await rejects(updateTask(fx.owner, t.id, { expected_version: a.version, priority: 5 }))).code).toBe("project_archived");
     expect((await rejects(createSubtask(fx.engineer, t.id, { title: "no" }))).code).toBe("project_archived");
     await archiveProject(fx.owner, w.project.id, false);
     const back = await fresh(t.id);
-    expect(back.stage).toBe("successfully_done");
+    expect(back.stage).toBe("completed");
     expect(back.approved_by).toBe(fx.owner.id);
   });
 
-  it("a substantive blocker on Approved work reopens it", async () => {
+  it("adding a blocker never changes the status", async () => {
     const fx = await fixture();
-    const t = await makeReady(fx, await world(fx));
-    const a = await changeStage(fx.owner, t.id, { to: "successfully_done", expected_version: t.version });
-    expect((await rejects(addBlocker(fx.engineer, a.id, { reason: "Found data loss" }))).code).toBe("reopen_confirmation_required");
-    await addBlocker(fx.engineer, a.id, { reason: "Found data loss", confirm_reopen: true });
-    expect((await fresh(t.id)).stage).toBe("in_progress");
+    const t = await makeStarted(fx, await world(fx));
+    const a = await changeStage(fx.owner, t.id, { to: "completed", expected_version: t.version });
+    await addBlocker(fx.engineer, a.id, { reason: "Found data loss" });
+    expect((await fresh(t.id)).stage).toBe("completed");
   });
 
   it("deleting a task leaves it recoverable and out of counts", async () => {

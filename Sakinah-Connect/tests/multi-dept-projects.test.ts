@@ -198,7 +198,7 @@ describe("multi-department project collaboration", () => {
         priority: 5,
       }),
     );
-    expect(blocked.code).toBe("project_admin_only");
+    expect(blocked.code).toBe("assignee_or_admin_only");
 
     // Cannot edit project settings
     const settingsBlocked = await rejects(

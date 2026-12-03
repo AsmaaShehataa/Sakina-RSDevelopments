@@ -1,28 +1,23 @@
 "use client";
+// Super Admin workspace overview (stats, team, projects), shown under Settings > Admin settings > Overview (Super Admin only).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-import { FolderKanban, MessageSquareText, Users } from "lucide-react";
+import { FolderKanban, Users } from "lucide-react";
 import { useApi } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
-import { useCrumbs } from "@/components/shell";
+import { settingsHref } from "@/lib/client/settings-nav";
 import { useSession } from "@/components/providers";
 import { openTask } from "@/components/task-panel";
-import { Avatar, Chip, Empty, ErrorState, Spinner, StageChip, TaskProgress } from "@/components/ui";
+import { Avatar, Chip, ErrorState, Spinner, TaskProgress } from "@/components/ui";
 
-export default function AdminDashboardPage() {
+export function AdminOverview() {
   const { t } = useT();
-  const { session, isAdmin, isOwner } = useSession();
+  const { isOwner } = useSession();
   const router = useRouter();
-  useCrumbs([{ label: t("admin.title") }]);
-
-  useEffect(() => {
-    if (session && !isAdmin) router.replace("/today");
-  }, [session, isAdmin, router]);
+  const membersHref = settingsHref("admin", "members");
 
   const { data: today, error: todayErr, loading: todayLoading, refresh: refreshToday } = useApi<{
     counts: Record<string, number>;
-    review_work: any[];
     needs_attention: any[];
     current_milestones: any[];
   }>("/today");
@@ -35,13 +30,6 @@ export default function AdminDashboardPage() {
   const { data: projects } = useApi<{ items: any[]; counts: { software: number; automation: number; total: number } }>("/projects");
   const { data: members } = useApi<{ items: any[] }>("/members");
 
-  if (session && !isAdmin) {
-    return (
-      <div className="center-fill">
-        <Spinner size={20} />
-      </div>
-    );
-  }
   if (todayLoading && !today) {
     return (
       <div className="center-fill">
@@ -59,24 +47,21 @@ export default function AdminDashboardPage() {
   };
 
   return (
-    <div className="page stack" style={{ gap: 20 }}>
-      <div className="page-head">
-        <h1>{t("admin.title")}</h1>
-        <div className="page-sub">{t("admin.subtitle")}</div>
-      </div>
+    <div className="stack" style={{ gap: 20 }}>
+      <div className="muted small">{t("stg.overview_hint")}</div>
 
       <div className="stat-row">
-        <Link href="/reviews" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
-          <div className="muted small">{t("today.ready")}</div>
-          <div className="stat-n">{dash?.tasks.ready_for_review ?? today?.counts.ready_for_review ?? 0}</div>
+        <Link href="/tasks" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
+          <div className="muted small">{t("stage.todo")}</div>
+          <div className="stat-n">{dash?.tasks.todo ?? today?.counts.todo ?? 0}</div>
         </Link>
-        <Link href="/reviews?tab=in_review" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
-          <div className="muted small">{t("today.in_review")}</div>
-          <div className="stat-n">{dash?.tasks.in_review ?? today?.counts.in_review ?? 0}</div>
+        <Link href="/tasks" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
+          <div className="muted small">{t("stage.in_progress")}</div>
+          <div className="stat-n">{dash?.tasks.in_progress ?? today?.counts.in_progress ?? 0}</div>
         </Link>
-        <Link href="/reviews?tab=history" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
-          <div className="muted small">{t("stage.successfully_done")}</div>
-          <div className="stat-n">{dash?.tasks.successfully_done ?? 0}</div>
+        <Link href="/tasks" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
+          <div className="muted small">{t("stage.completed")}</div>
+          <div className="stat-n">{dash?.tasks.completed ?? today?.counts.completed ?? 0}</div>
         </Link>
         <Link href="/projects" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
           <div className="muted small">{t("admin.projects")}</div>
@@ -89,7 +74,7 @@ export default function AdminDashboardPage() {
             <div className="muted tiny">{t("admin.sprints_current", { n: dash?.sprints.current ?? 0 })}</div>
           )}
         </Link>
-        <Link href="/settings?tab=members" className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
+        <Link href={membersHref} className="card stat-card" style={{ textDecoration: "none", color: "inherit" }}>
           <div className="muted small">{t("admin.members")}</div>
           <div className="stat-n">{members?.items.length ?? 0}</div>
         </Link>
@@ -98,36 +83,10 @@ export default function AdminDashboardPage() {
       <div className="board-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
         <section className="card">
           <div className="row gap8" style={{ marginBottom: 12 }}>
-            <MessageSquareText size={16} />
-            <strong className="grow">{t("admin.review_queue")}</strong>
-            <Link href="/reviews" className="link small">
-              {t("common.view_all")}
-            </Link>
-          </div>
-          {!today?.review_work?.length && <Empty title={t("admin.no_reviews")} />}
-          <div className="stack" style={{ gap: 8 }}>
-            {today?.review_work?.slice(0, 6).map((task: any) => (
-              <button key={task.id} type="button" className="task-card" style={{ minHeight: 0 }} onClick={() => openTask(router, task.key)}>
-                <div className="row gap8">
-                  <StageChip stage={task.stage} />
-                </div>
-                <div className="small strong" style={{ textAlign: "start", marginTop: 4 }}>
-                  {task.title}
-                </div>
-                <div className="muted tiny" style={{ textAlign: "start", marginTop: 4 }}>
-                  {task.project_name}
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="card">
-          <div className="row gap8" style={{ marginBottom: 12 }}>
             <Users size={16} />
             <strong className="grow">{t("admin.team")}</strong>
-            <Link href="/settings?tab=members" className="link small">
-              {t("nav.settings")}
+            <Link href={membersHref} className="link small">
+              {t("settings.tab.members")}
             </Link>
           </div>
           <div className="stack" style={{ gap: 8 }}>

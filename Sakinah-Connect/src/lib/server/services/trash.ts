@@ -2,25 +2,11 @@ import type { PoolClient } from "pg";
 import { tx, one, q, maybeOne, pool, Db } from "../db";
 import type { Actor } from "../auth";
 import { conflict, invalid, notFound } from "../errors";
-import { applyReviewImpact, invalidateSnapshot, logActivity, recomputeMilestone, recomputeProject, lockTask } from "../core";
-import { REVIEWED_STAGES } from "../../shared/constants";
+import { touchRevision, logActivity, recomputeMilestone, recomputeProject, lockTask } from "../core";
 
 export type Kind = "project" | "milestone" | "task" | "subtask" | "comment";
 
 type Opts = { restore_parents?: boolean; confirm_reopen?: boolean };
-
-/** Restored tasks never come back Approved or under review: they return to a safe Engineer-controlled state. */
-async function normalizeRestoredTask(c: PoolClient, actor: Actor, taskId: string) {
-  const t = await one(c, `select id, stage, milestone_id, project_id from tasks where id=$1`, [taskId]);
-  if (t.stage !== "todo" && t.stage !== "in_progress") {
-    await c.query(
-      `update tasks set stage='in_progress', approved_at=null, approved_by=null, ready_at=null, ready_by=null, review_version=review_version+1, version=version+1, updated_at=now() where id=$1`,
-      [taskId],
-    );
-    await invalidateSnapshot(c, taskId, "Task was deleted and restored");
-    await logActivity(c, actor, { action: "task.restored_to_in_progress", entityType: "task", entityId: taskId, projectId: t.project_id, milestoneId: t.milestone_id, taskId, oldValues: { stage: t.stage }, newValues: { stage: "in_progress" }, note: "Restored work needs a fresh review." });
-  }
-}
 
 async function restoreProjectRow(c: PoolClient, actor: Actor, p: any) {
   await c.query(`update projects set deleted_at=null, deleted_by=null, delete_batch=null, version=version+1 where id=$1`, [p.id]);
@@ -33,7 +19,6 @@ async function restoreMilestoneRow(c: PoolClient, actor: Actor, m: any) {
 async function restoreTaskRow(c: PoolClient, actor: Actor, t: any) {
   await c.query(`update tasks set deleted_at=null, deleted_by=null, delete_batch=null, version=version+1, updated_at=now() where id=$1`, [t.id]);
   await c.query(`update subtasks set deleted_at=null, deleted_by=null, delete_batch=null where task_id=$1 and delete_batch=$2`, [t.id, t.delete_batch]);
-  await normalizeRestoredTask(c, actor, t.id);
   await logActivity(c, actor, { action: "task.restored", entityType: "task", entityId: t.id, projectId: t.project_id, milestoneId: t.milestone_id, taskId: t.id });
 }
 
@@ -114,8 +99,7 @@ export async function restoreItem(actor: Actor, kind: Kind, id: string, opts: Op
     if (t.deleted_at) await restoreTaskRow(c, actor, t);
     if (p.archived_at) throw conflict("This project is archived. Restore it from the archive first.", "project_archived");
     let task = await lockTask(c, actor, t.id);
-    // Restoring a Subtask into reviewed work is a material change.
-    if (REVIEWED_STAGES.includes(task.stage as any)) task = await applyReviewImpact(c, actor, task, { material: true, reason: "Subtask restored", confirm: opts.confirm_reopen });
+    task = await touchRevision(c, actor, task, { material: true, reason: "Subtask restored" });
     await c.query(`update subtasks set deleted_at=null, deleted_by=null, delete_batch=null, version=version+1 where id=$1`, [id]);
     await logActivity(c, actor, { action: "subtask.restored", entityType: "subtask", entityId: id, projectId: task.project_id, milestoneId: task.milestone_id, taskId: task.id });
     if (task.milestone_id) await recomputeMilestone(c, ws, task.milestone_id);

@@ -34,7 +34,7 @@ export function notificationHref(n: NotifItem): string {
     return `/sprints/${n.sprint_id}`;
   }
   if (n.project_id) return `/projects/${n.project_id}`;
-  if (n.kind === "project_request" || n.kind === "project_request_decision") return "/admin";
+  if (n.kind === "project_request" || n.kind === "project_request_decision") return n.sprint_id ? `/sprints/${n.sprint_id}` : "/sprints";
   return "/notifications";
 }
 
@@ -42,11 +42,6 @@ export function notificationHref(n: NotifItem): string {
 export function notificationKindKey(kind: string): string {
   const map: Record<string, string> = {
     assigned: "assigned",
-    ready_for_review: "review",
-    needs_changes: "review",
-    successfully_done: "review",
-    approved: "review",
-    review_invalidated: "review",
     comment: "comment",
     mention: "mention",
     blocker_resolved: "blocker",

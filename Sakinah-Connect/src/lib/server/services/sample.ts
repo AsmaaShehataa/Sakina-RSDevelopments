@@ -3,7 +3,7 @@ import { rowToActor, type Actor } from "../auth";
 import { conflict, forbidden } from "../errors";
 import { createProject, createMilestone, deleteProject } from "./projects";
 import { createTask, changeStage, getTaskItem } from "./tasks";
-import { createSubtask, updateSubtask } from "./subtasks";
+import { updateSubtask } from "./subtasks";
 import { addBlocker } from "./checks";
 import { createComment } from "./comments";
 import { restoreItem } from "./trash";
@@ -12,10 +12,9 @@ import { recordCheckResult } from "./checks";
 type Spec = {
   title: string;
   expected: string;
-  stage: "successfully_done" | "approved" | "ready" | "in_review" | "in_progress" | "needs_changes";
+  stage: "todo" | "in_progress" | "completed";
   subs: string[];
   doneSubs?: number; // for in_progress tasks
-  addAfterReturn?: string[]; // extra open subtasks added after the Owner returned the task
   due?: number; // days from today (Cairo)
   priority?: 1 | 3 | 5 | "low" | "normal" | "high" | "urgent";
   blocker?: string;
@@ -32,23 +31,23 @@ const SAMPLE_PROJECTS = [
   {
     name: "People / HR", prefix: "HR", type: "internal_software" as const, purpose: "Attendance and people operations.", milestone: { title: "Attendance import", outcome: "Attendance can be imported, previewed and confirmed safely." },
     tasks: [
-      { title: "Column mapping", expected: "Spreadsheet columns map to attendance fields.", stage: "approved", subs: ["Detect headers", "Map columns"] },
-      { title: "Employee code validation", expected: "Unknown employee codes are rejected with a clear message.", stage: "approved", subs: ["Look up codes", "Report unknown codes"] },
-      { title: "Date format consistency", expected: "All dates are read and shown as dd/mm/yyyy.", stage: "approved", subs: ["Parse dates", "Reject ambiguous dates"] },
-      { title: "Import template", expected: "Users can download a ready-to-fill import template.", stage: "approved", subs: ["Build template file"] },
-      { title: "Attendance import preview", expected: "Preview imported attendance rows, correct errors, and confirm valid records before saving.", stage: "ready", priority: "high", due: -1, subs: ["Parse spreadsheet rows", "Map employee codes", "Validate dates and duplicates", "Edit values in preview", "Confirm import safely"] },
-      { title: "Duplicate attendance handling", expected: "Duplicate rows are detected and the user can choose how to resolve them.", stage: "in_review", due: 0, subs: ["Detect duplicates", "Explain the conflict", "Apply the chosen resolution"] },
+      { title: "Column mapping", expected: "Spreadsheet columns map to attendance fields.", stage: "completed", subs: ["Detect headers", "Map columns"] },
+      { title: "Employee code validation", expected: "Unknown employee codes are rejected with a clear message.", stage: "completed", subs: ["Look up codes", "Report unknown codes"] },
+      { title: "Date format consistency", expected: "All dates are read and shown as dd/mm/yyyy.", stage: "completed", subs: ["Parse dates", "Reject ambiguous dates"] },
+      { title: "Import template", expected: "Users can download a ready-to-fill import template.", stage: "completed", subs: ["Build template file"] },
+      { title: "Attendance import preview", expected: "Preview imported attendance rows, correct errors, and confirm valid records before saving.", stage: "in_progress", priority: "high", due: -1, subs: ["Parse spreadsheet rows", "Map employee codes", "Validate dates and duplicates", "Edit values in preview", "Confirm import safely"] },
+      { title: "Duplicate attendance handling", expected: "Duplicate rows are detected and the user can choose how to resolve them.", stage: "in_progress", due: 0, subs: ["Detect duplicates", "Explain the conflict", "Apply the chosen resolution"] },
       { title: "Import error report", expected: "Produce a clear report of rejected rows and validation messages.", stage: "in_progress", due: 1, doneSubs: 1, subs: ["Collect validation errors", "Format the error report", "Verify exported report"] },
-      { title: "Overnight attendance rules", expected: "Define rules for shifts that cross midnight.", stage: "needs_changes", priority: "high", due: 2, subs: ["Define the rule", "Handle shifts ending after midnight"], addAfterReturn: ["Add test cases", "Document edge cases"] },
+      { title: "Overnight attendance rules", expected: "Define rules for shifts that cross midnight.", stage: "in_progress", priority: "high", due: 2, subs: ["Define the rule", "Handle shifts ending after midnight"] },
     ] as Spec[],
   },
   {
     name: "Collections", prefix: "COL", type: "internal_software" as const, purpose: "Receipts and collection workflows.", milestone: { title: "Receipt workflow", outcome: "Receipts are captured and reconciled against collections." },
     tasks: [
-      { title: "Receipt upload", expected: "Receipts can be uploaded as images or PDFs.", stage: "approved", subs: ["Upload form", "Store files"] },
-      { title: "Receipt data entry", expected: "Receipt details are entered and validated.", stage: "approved", subs: ["Entry form"] },
-      { title: "Collection ledger", expected: "Every collection appears once in the ledger.", stage: "approved", subs: ["Ledger table", "Totals"] },
-      { title: "Fix receipt saving", expected: "Saving a receipt never loses the attached file.", stage: "ready", subs: ["Reproduce the bug", "Fix the save order", "Add a regression test"] },
+      { title: "Receipt upload", expected: "Receipts can be uploaded as images or PDFs.", stage: "completed", subs: ["Upload form", "Store files"] },
+      { title: "Receipt data entry", expected: "Receipt details are entered and validated.", stage: "completed", subs: ["Entry form"] },
+      { title: "Collection ledger", expected: "Every collection appears once in the ledger.", stage: "completed", subs: ["Ledger table", "Totals"] },
+      { title: "Fix receipt saving", expected: "Saving a receipt never loses the attached file.", stage: "in_progress", subs: ["Reproduce the bug", "Fix the save order", "Add a regression test"] },
       { title: "Receipt numbering", expected: "Receipt numbers are sequential and never reused.", stage: "in_progress", due: -7, doneSubs: 1, priority: "urgent", subs: ["Design the sequence", "Implement it"] },
       { title: "Collection summary report", expected: "Managers can export a monthly collection summary.", stage: "in_progress", due: 5, doneSubs: 0, blocker: "Waiting for the finance export format.", subs: ["Choose columns", "Export to CSV"] },
     ] as Spec[],
@@ -56,11 +55,11 @@ const SAMPLE_PROJECTS = [
   {
     name: "Lead intake automation", prefix: "LEAD", type: "automation" as const, purpose: "Capture social leads and sync to CRM.", milestone: { title: "Lead intake", outcome: "New leads reach the CRM automatically, once." },
     tasks: [
-      { title: "Lead form webhook", expected: "Form submissions reach the intake webhook.", stage: "approved", subs: ["Create webhook"] },
-      { title: "Capture WhatsApp leads", expected: "A WhatsApp enquiry creates exactly one lead record.", stage: "ready", subs: ["Receive messages", "Extract contact details", "Create the lead", "Skip duplicates"] },
+      { title: "Lead form webhook", expected: "Form submissions reach the intake webhook.", stage: "completed", subs: ["Create webhook"] },
+      { title: "Capture WhatsApp leads", expected: "A WhatsApp enquiry creates exactly one lead record.", stage: "in_progress", subs: ["Receive messages", "Extract contact details", "Create the lead", "Skip duplicates"] },
       { title: "CRM field mapping", expected: "Lead fields map to the correct CRM fields.", stage: "in_progress", doneSubs: 1, due: 3, subs: ["List CRM fields", "Map them", "Test the mapping"] },
       { title: "Duplicate lead handling", expected: "The same person is never created twice.", stage: "in_progress", doneSubs: 0, subs: ["Match on phone", "Match on email"] },
-      { title: "Retry failed syncs", expected: "Failed syncs retry automatically and then alert someone.", stage: "needs_changes", due: 4, subs: ["Retry queue", "Alert after three failures"], addAfterReturn: ["Document the recovery steps"] },
+      { title: "Retry failed syncs", expected: "Failed syncs retry automatically and then alert someone.", stage: "in_progress", due: 4, subs: ["Retry queue", "Alert after three failures"] },
     ] as Spec[],
   },
 ];
@@ -181,7 +180,7 @@ export async function loadSampleData(actor: Actor) {
       let v = t.version;
       v = (await changeStage(eng, t.id, { to: "in_progress", expected_version: v })).version;
       const subs = await q(pool(), `select * from subtasks where task_id=$1 order by position`, [t.id]);
-      const toDo = spec.stage === "in_progress" ? (spec.doneSubs ?? 0) : subs.length;
+      const toDo = spec.stage === "in_progress" ? (spec.doneSubs ?? subs.length) : subs.length;
       for (let i = 0; i < toDo; i++) await updateSubtask(eng, subs[i].id, { expected_version: subs[i].version, status: "done" });
       if (spec.stage === "in_progress") {
         if (spec.blocker) await addBlocker(eng, t.id, { reason: spec.blocker, accountable_member_id: own.id });
@@ -189,21 +188,9 @@ export async function loadSampleData(actor: Actor) {
       }
       const checks = await q(pool(), `select * from checks where task_id=$1`, [t.id]);
       for (const ch of checks) await recordCheckResult(eng, ch.id, { expected_version: ch.version, status: "passed", tested_build: "sample-build-1" });
-      let cur = await one(pool(), `select version from tasks where id=$1`, [t.id]);
-      cur = await changeStage(eng, t.id, { to: "ready_for_review", expected_version: cur.version });
-      if (spec.stage === "ready") continue;
-      if (spec.stage === "in_review") {
-        await changeStage(own, t.id, { to: "in_review", expected_version: cur.version });
-      } else if (spec.stage === "approved" || spec.stage === "successfully_done") {
-        await changeStage(own, t.id, { to: "in_review", expected_version: cur.version });
-        const mid = await one(pool(), `select version from tasks where id=$1`, [t.id]);
-        await changeStage(own, t.id, { to: "successfully_done", expected_version: mid.version });
-      } else if (spec.stage === "needs_changes") {
-        await changeStage(own, t.id, { to: "in_review", expected_version: cur.version });
-        const mid = await one(pool(), `select version from tasks where id=$1`, [t.id]);
-        const r = await changeStage(own, t.id, { to: "needs_changes", expected_version: mid.version, note: "Sample return" });
-        for (const title of spec.addAfterReturn ?? []) await createSubtask(eng, t.id, { title });
-        void r;
+      if (spec.stage === "completed") {
+        const cur = await one(pool(), `select version from tasks where id=$1`, [t.id]);
+        await changeStage(eng, t.id, { to: "completed", expected_version: cur.version });
       }
     }
   }

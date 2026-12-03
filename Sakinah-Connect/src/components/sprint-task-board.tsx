@@ -82,8 +82,8 @@ const emptyDraft = (): DraftRow => ({
 
 const BUCKET_STAGES: Record<BucketId, Stage[]> = {
   todo: ["todo"],
-  in_progress: ["in_progress", "ready_for_review", "in_review", "needs_changes"],
-  complete: ["successfully_done"],
+  in_progress: ["in_progress"],
+  complete: ["completed"],
 };
 
 function bucketFor(stage: Stage): BucketId {
@@ -586,7 +586,7 @@ export function SprintTaskBoard({
   const boardStageLabels: Partial<Record<Stage, string>> = {
     todo: t("sprint_board.stage.todo"),
     in_progress: t("sprint_board.stage.in_progress"),
-    successfully_done: t("sprint_board.stage.completed"),
+    completed: t("sprint_board.stage.completed"),
   };
 
   const meId = session?.me.id;
@@ -601,8 +601,8 @@ export function SprintTaskBoard({
     const fromBoard =
       task.stage === "todo"
         ? "todo"
-        : task.stage === "successfully_done"
-          ? "successfully_done"
+        : task.stage === "completed"
+          ? "completed"
           : "in_progress";
     if (to === fromBoard || to === task.stage || stageBusyId) return;
     if (!canChangeStatus(task)) {
@@ -613,7 +613,7 @@ export function SprintTaskBoard({
     try {
       const body: Record<string, unknown> = { to, expected_version: task.version };
       // Leaving Completed requires a reopen note on the API.
-      if (task.stage === "successfully_done") {
+      if (task.stage === "completed") {
         body.note = t("sprint_board.stage.reopen_note");
       }
       await post(`/tasks/${task.id}/stage`, body, newKey());
@@ -622,16 +622,11 @@ export function SprintTaskBoard({
     } catch (e) {
       const err = e as ApiError;
       if (
-        err.code === "owner_only_stage" ||
         err.code === "owner_only" ||
-        err.code === "self_approval" ||
         err.code === "assignee_only_status" ||
         err.code === "assignee_required_for_status"
       ) {
         toast(err.message || t("sprint_board.status_assignee_only"), "error");
-      } else if (err.code === "not_ready_for_review") {
-        toast(t("task.ready_checklist_toast"), "info");
-        openTask(router, task.key);
       } else {
         error(e);
       }
@@ -865,7 +860,7 @@ export function SprintTaskBoard({
                             ? 0
                             : (matchedIds ? visibleKids(row.id).length : childrenByParent.get(row.id)?.length ?? 0);
                           const childDone = (childrenByParent.get(row.id) ?? []).filter(
-                            (c) => c.stage === "successfully_done",
+                            (c) => c.stage === "completed",
                           ).length;
                           return (
                             <tr
@@ -1035,7 +1030,7 @@ export function SprintTaskBoard({
                                 {locked || !canChangeStatus(row) ? (
                                   <span
                                     className={`stage-btn ${
-                                      row.stage === "successfully_done"
+                                      row.stage === "completed"
                                         ? "green"
                                         : row.stage === "todo"
                                           ? "gray"
@@ -1048,8 +1043,8 @@ export function SprintTaskBoard({
                                     }
                                   >
                                     {boardStageLabels[
-                                      row.stage === "successfully_done"
-                                        ? "successfully_done"
+                                      row.stage === "completed"
+                                        ? "completed"
                                         : row.stage === "todo"
                                           ? "todo"
                                           : "in_progress"

@@ -355,7 +355,6 @@ export const stageChangeSchema = z
   .object({
     to: z.enum(STAGES),
     expected_version: expectedVersion,
-    expected_review_version: z.number().int().min(1).optional(),
     note: optionalText(LIMITS.comment).optional(),
   })
   .strict();

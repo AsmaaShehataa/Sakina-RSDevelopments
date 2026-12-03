@@ -4,7 +4,7 @@ import path from "node:path";
 import { tx, one, q, maybeOne, pool, Db } from "../db";
 import type { Actor } from "../auth";
 import { AppError, invalid, notFound } from "../errors";
-import { applyReviewImpact, assertWritable, logActivity, lockTask } from "../core";
+import { touchRevision, assertWritable, logActivity, lockTask } from "../core";
 import { ALLOWED_UPLOADS, LIMITS } from "../../shared/constants";
 import { resolveTaskId } from "../readmodels";
 
@@ -102,7 +102,7 @@ export async function uploadAttachment(actor: Actor, idOrKey: string, u: Upload,
       let t = await lockTask(c, actor, taskId);
       assertWritable(t);
       const evidence = !opts.forComment;
-      if (evidence) t = await applyReviewImpact(c, actor, t, { integrity: true, reason: "Evidence file added", confirm: opts.confirmReopen });
+      if (evidence) t = await touchRevision(c, actor, t, { integrity: true, reason: "Evidence file added", confirm: opts.confirmReopen });
       const row = await one(
         c,
         `insert into attachments (workspace_id, task_id, name, mime, size, checksum, storage_key, is_evidence, uploader_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id, name, mime, size, checksum, version, is_evidence, created_at`,
@@ -128,7 +128,7 @@ export async function replaceAttachment(actor: Actor, attachmentId: string, u: U
       if (!old) throw notFound("File");
       let t = await lockTask(c, actor, old.task_id);
       assertWritable(t);
-      if (old.is_evidence) t = await applyReviewImpact(c, actor, t, { integrity: true, reason: "Evidence file replaced", confirm: confirmReopen });
+      if (old.is_evidence) t = await touchRevision(c, actor, t, { integrity: true, reason: "Evidence file replaced", confirm: confirmReopen });
       await c.query(`update attachments set deleted_at=now(), deleted_by=$2 where id=$1`, [attachmentId, actor.id]);
       const row = await one(
         c,
@@ -152,7 +152,7 @@ export async function deleteAttachment(actor: Actor, attachmentId: string, confi
     let t = await lockTask(c, actor, a.task_id);
     assertWritable(t);
     // Removing relevant evidence invalidates review; unrelated (comment) attachments do not.
-    if (a.is_evidence) t = await applyReviewImpact(c, actor, t, { integrity: true, reason: "Evidence file removed", confirm: confirmReopen });
+    if (a.is_evidence) t = await touchRevision(c, actor, t, { integrity: true, reason: "Evidence file removed", confirm: confirmReopen });
     await c.query(`update attachments set deleted_at=now(), deleted_by=$2 where id=$1`, [attachmentId, actor.id]);
     await logActivity(c, actor, { action: "attachment.deleted", entityType: "attachment", entityId: attachmentId, projectId: t.project_id, milestoneId: t.milestone_id, taskId: t.id, oldValues: { name: a.name } });
     return { ok: true };

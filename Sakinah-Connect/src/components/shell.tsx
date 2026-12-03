@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlarmClock, Bell, Building2, CalendarDays, CheckSquare, ChevronRight, FolderKanban, FolderLock, Globe, LayoutDashboard, ListChecks, LogOut, NotebookPen, Presentation, Search, Settings as SettingsIcon, Sun, Timer, User, X } from "lucide-react";
+import { AlarmClock, Bell, Building2, CalendarDays, CheckSquare, ChevronRight, FolderKanban, FolderLock, Globe, ListChecks, LogOut, NotebookPen, Presentation, Search, Settings as SettingsIcon, Sparkles, Sun, Timer, User, Users, X } from "lucide-react";
 import { useT } from "@/lib/client/i18n";
 import { api, get, post, useApi, useDebounced, invalidateAll } from "@/lib/client/api";
 import { Avatar, Menu, Spinner, StageChip } from "./ui";
@@ -210,29 +210,29 @@ function Bell_() {
 }
 
 // ------------------------------------------------------------------ shell
-const ADMIN_NAV = [
-  { href: "/admin", key: "nav.admin", icon: LayoutDashboard },
-  { href: "/departments", key: "nav.departments", icon: Building2 },
-  { href: "/sprints", key: "nav.sprints", icon: Timer },
-  { href: "/projects", key: "nav.projects", icon: FolderKanban },
-  { href: "/tasks", key: "nav.tasks", icon: CheckSquare },
-  { href: "/whiteboards", key: "nav.whiteboards", icon: Presentation },
-  { href: "/today", key: "nav.today", icon: Sun },
-];
 const USER_NAV = [
   { href: "/today", key: "nav.today", icon: Sun },
   { href: "/sprints", key: "nav.sprints", icon: Timer },
   { href: "/projects", key: "nav.projects", icon: FolderKanban },
   { href: "/tasks", key: "nav.tasks", icon: CheckSquare },
+  { href: "/departments", key: "nav.departments", icon: Building2 },
   { href: "/whiteboards", key: "nav.whiteboards", icon: Presentation },
   { href: "/my-work", key: "nav.my_work", icon: ListChecks },
 ];
+// Super Admins use the same main nav (now including My Work). Admin tools live under Settings > Admin settings.
+const ADMIN_NAV = USER_NAV;
 
 const MY_SPACE_NAV = [
   { href: "/my-space/private-projects", key: "nav.private_projects", icon: FolderLock },
   { href: "/my-space/tasks", key: "nav.my_space_tasks", icon: CheckSquare },
   { href: "/my-space/notes", key: "nav.notes", icon: NotebookPen },
   { href: "/my-space/planning", key: "nav.planning", icon: CalendarDays },
+];
+
+/** Peer section (not under Sakinah's Workspace): Team Space → Teams Workflow. */
+const TEAM_SPACE_NAV = [
+  { href: "/team-space", key: "nav.teams_workflow", icon: Users },
+  { href: "/team-space/sparks", key: "nav.sparks", icon: Sparkles },
 ];
 
 const MY_TASKS_SUBNAV = [
@@ -271,7 +271,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   void toast;
 
   const nav = navReady && session ? (isAdmin ? ADMIN_NAV : USER_NAV) : USER_NAV;
-  const isActive = (href: string) => pathname === href || (href !== "/today" && href !== "/admin" && pathname.startsWith(href));
+  const caps = session?.capabilities;
+  // Until session loads, keep the admin label to avoid a first-paint flash for admins.
+  const teamSpaceAdmin =
+    !session ||
+    !!(caps?.is_super_admin || (caps?.sprint_admin_ids?.length ?? 0) > 0 || (caps?.department_admin_ids?.length ?? 0) > 0);
+  const isActive = (href: string) => pathname === href || (href !== "/today" && pathname.startsWith(href));
+  // Team Space tabs: /team-space must not stay active on /team-space/sparks.
+  const tsActive = (href: string) => pathname === href || (href !== "/team-space" && pathname.startsWith(href));
   const me = session?.me;
   const myTasksArea = pathname === "/my-space/tasks" || pathname.startsWith("/my-space/today");
   const focusPersonal = searchParams.get("focus") === "personal";
@@ -341,13 +348,25 @@ export function AppShell({ children }: { children: ReactNode }) {
             );
           })}
         </div>
-        <Link
-          href="/team-space"
-          className={`nav-workspace${isActive("/team-space") ? " active" : ""}`}
-          aria-current={isActive("/team-space") ? "page" : undefined}
-        >
-          <span className="nav-workspace-label">{t("nav.team_space")}</span>
-        </Link>
+        <div className="nav-section">
+          <div className="nav-workspace nav-section-heading">
+            <span className="nav-workspace-label">{t("nav.team_space")}</span>
+          </div>
+          {TEAM_SPACE_NAV.map((n) => {
+            const key = n.key === "nav.teams_workflow" && !teamSpaceAdmin ? "nav.member_workflow" : n.key;
+            return (
+            <Link
+              key={n.href}
+              href={n.href}
+              className={`nav-item${tsActive(n.href) ? " active" : ""}`}
+              aria-current={tsActive(n.href) ? "page" : undefined}
+            >
+              <n.icon size={16} />
+              <span className="grow">{t(key)}</span>
+            </Link>
+            );
+          })}
+        </div>
       </nav>
       <div className="sidebar-foot">
         <Link href="/settings" className={`nav-item${isActive("/settings") ? " active" : ""}`}>
@@ -404,7 +423,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu
                 label={t("account.menu")}
                 items={[
-                  { key: "acct", label: t("settings.tab.account"), onSelect: () => router.push("/settings?tab=account") },
+                  { key: "acct", label: t("settings.tab.account"), onSelect: () => router.push("/settings?tab=general&section=account") },
                   { key: "out", label: t("auth.sign_out"), icon: <LogOut size={13} />, onSelect: signOut },
                 ]}
                 trigger={

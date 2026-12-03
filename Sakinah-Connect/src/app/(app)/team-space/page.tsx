@@ -14,14 +14,14 @@ import { fmtDate, fmtTimeOnly } from "@/lib/shared/format";
 import s from "./team-space.module.css";
 
 type Card = {
-  id: string; key: string; title: string; stage: Stage; version: number; review_version: number; priority: number;
+  id: string; key: string; title: string; stage: Stage; version: number; priority: number;
   project_id: string | null; project_name: string | null; assignee_id: string | null; assignee_name: string | null;
   due_date: string | null; overdue: boolean; days_late: number; has_blocker: boolean; comment_count: number;
-  ready_at: string | null; waiting_hours: number | null; approved_at: string | null; approved_on: string | null;
+  approved_at: string | null; approved_on: string | null;
 };
 type MemberLoad = {
   id: string; display_name: string; role: string; department_name: string | null; counts: Record<Stage, number>;
-  open: number; capacity: number; overdue: number; blocked: number; over_capacity: boolean; load: "over" | "balanced" | "light"; to_review: number;
+  open: number; capacity: number; overdue: number; blocked: number; over_capacity: boolean; load: "over" | "balanced" | "light";
 };
 type Overview = {
   timezone: string; today: string;
@@ -33,16 +33,15 @@ type Overview = {
     managing_department_name: string | null; task_total: number; task_approved: number; progress_pct: number;
     stage_counts: Record<Stage, number>; projects: { id: string; name: string }[]; member_count: number; can_manage: boolean; limited_view: boolean;
   };
-  kpis: { ready_for_review: number; oldest_ready_hours: number | null; in_review: number; needs_changes: number; overdue: number;
-    overdue_top_member: { id: string; name: string; count: number } | null; approved_this_week: number; approved_last_week: number };
+  kpis: { todo: number; in_progress: number; overdue: number;
+    overdue_top_member: { id: string; name: string; count: number } | null; completed_this_week: number; completed_last_week: number };
   members: MemberLoad[];
   board: { stage: Stage; count: number; items: Card[] }[];
-  review_queue: (Card & { can_review: boolean })[];
-  attention: { kind: "blocked" | "overdue" | "stuck_review" | "unassigned"; task: Card; reason?: string | null; accountable_name?: string | null; days_left?: number }[];
+  attention: { kind: "blocked" | "overdue" | "unassigned"; task: Card; reason?: string | null; accountable_name?: string | null; days_left?: number }[];
   activity: { id: string; kind: string; action: string; actor_name: string | null; task_key: string | null; task_title: string | null; to_stage: Stage | null; created_at: string; day: string | null }[];
-  filters: Record<"all" | "mine" | "overdue" | "waiting_review" | "needs_changes" | "unassigned", number>;
+  filters: Record<"all" | "mine" | "overdue" | "unassigned", number>;
 };
-type Filter = "all" | "mine" | "overdue" | "waiting_review" | "needs_changes" | "unassigned";
+type Filter = "all" | "mine" | "overdue" | "unassigned";
 const COL_LIMIT = 3;
 
 export default function TeamSpacePage() {
@@ -54,12 +53,17 @@ export default function TeamSpacePage() {
   const sp = useSearchParams();
   const sprintParam = sp.get("sprint") ?? "";
   const scopeParam = sp.get("team") ?? "all";
-  useCrumbs([{ label: t("team_space.title") }]);
 
   const qs = new URLSearchParams();
   if (sprintParam) qs.set("sprint_id", sprintParam);
   if (scopeParam && scopeParam !== "all") qs.set("scope", scopeParam);
   const { data, error: loadErr, loading, refresh, reload } = useApi<Overview>(`/team-space${qs.toString() ? `?${qs}` : ""}`, { poll: 20_000 });
+
+  const caps = session?.capabilities;
+  const teamSpaceAdmin = !!(caps?.is_super_admin || (caps?.sprint_admin_ids?.length ?? 0) > 0 || (caps?.department_admin_ids?.length ?? 0) > 0);
+  // Per-sprint: limited_view is already computed server-side for non-supervisors. Fall back to role when no sprint is loaded.
+  const memberView = data?.sprint ? !!data.sprint.limited_view : (session ? !teamSpaceAdmin : false);
+  useCrumbs([{ label: memberView ? t("nav.member_workflow") : t("team_space.title") }]);
 
   const [filter, setFilter] = useState<Filter>("all");
   const [person, setPerson] = useState<string | null>(null);
@@ -86,20 +90,12 @@ export default function TeamSpacePage() {
       switch (filter) {
         case "mine": return c.assignee_id === me;
         case "overdue": return c.overdue;
-        case "waiting_review": return c.stage === "ready_for_review" || c.stage === "in_review";
-        case "needs_changes": return c.stage === "needs_changes";
         case "unassigned": return !c.assignee_id;
         default: return true;
       }
     };
   }, [filter, person, me]);
 
-  const age = (hours: number | null | undefined) => {
-    if (hours == null) return "";
-    if (hours < 24) return t("ts.age.h", { n: hours });
-    const d = Math.floor(hours / 24);
-    return d === 1 ? t("ts.age.d1") : t("ts.age.d", { n: d });
-  };
   const time = (iso: string) => fmtTimeOnly(iso, lang, tz, hour12);
   const tzLabel = tz === "Africa/Cairo" ? (lang === "ar" ? "القاهرة" : "Cairo") : tz;
 
@@ -125,12 +121,13 @@ export default function TeamSpacePage() {
   const header = (
     <div className={s.head}>
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <h1>{t("team_space.title")}</h1>
+        <h1>{memberView ? t("nav.member_workflow") : t("team_space.title")}</h1>
         <div className="page-sub">
-          {t("ts.subtitle")} · {t("ts.updated", { time: time(new Date().toISOString()), tz: tzLabel })}
+          {t(memberView ? "ts.member.subtitle" : "ts.subtitle")} · {t("ts.updated", { time: time(new Date().toISOString()), tz: tzLabel })}
         </div>
       </div>
       <div className={s.headActions}>
+        {!memberView && (
         <label className={s.pickLabel}>
           {t("ts.team")}
           <select value={data.scope} onChange={(e) => setParam("team", e.target.value)} aria-label={t("ts.team")}>
@@ -147,6 +144,7 @@ export default function TeamSpacePage() {
             )}
           </select>
         </label>
+        )}
         {data.sprints.length > 0 && (
           <label className={s.pickLabel}>
             {t("ts.sprint")}
@@ -180,7 +178,7 @@ export default function TeamSpacePage() {
       <div className="page stack" style={{ gap: 16 }}>
         {header}
         <div className="card">
-          <Empty icon={<Columns3 size={22} />} title={t("ts.empty_title")} hint={t("ts.empty_hint")}
+          <Empty icon={<Columns3 size={22} />} title={t(memberView ? "ts.member.empty_title" : "ts.empty_title")} hint={t(memberView ? "ts.member.empty_hint" : "ts.empty_hint")}
             action={<Link href="/sprints" className="btn" style={{ marginTop: 10 }}>{t("ts.go_sprints")}</Link>} />
         </div>
         {teamsModal}
@@ -195,14 +193,17 @@ export default function TeamSpacePage() {
     sprint.days_left == null ? "—" : sprint.days_left > 1 ? t("ts.days_left", { n: sprint.days_left })
       : sprint.days_left === 1 ? t("ts.day_left") : sprint.days_left === 0 ? t("ts.ends_today") : t("ts.ended", { n: -sprint.days_left });
   const k = data.kpis;
-  const filterDefs: { id: Filter; label: string; n: number }[] = [
-    { id: "all", label: t("ts.filter.all"), n: data.filters.all },
-    { id: "mine", label: t("ts.filter.mine"), n: data.filters.mine },
-    { id: "overdue", label: t("ts.filter.overdue"), n: data.filters.overdue },
-    { id: "waiting_review", label: t("ts.filter.waiting"), n: data.filters.waiting_review },
-    { id: "needs_changes", label: t("ts.filter.needs_changes"), n: data.filters.needs_changes },
-    { id: "unassigned", label: t("ts.filter.unassigned"), n: data.filters.unassigned },
-  ];
+  const filterDefs: { id: Filter; label: string; n: number }[] = memberView
+    ? [
+        { id: "all", label: t("ts.member.filter.all"), n: data.filters.all },
+        { id: "overdue", label: t("ts.filter.overdue"), n: data.filters.overdue },
+      ]
+    : [
+        { id: "all", label: t("ts.filter.all"), n: data.filters.all },
+        { id: "mine", label: t("ts.filter.mine"), n: data.filters.mine },
+        { id: "overdue", label: t("ts.filter.overdue"), n: data.filters.overdue },
+        { id: "unassigned", label: t("ts.filter.unassigned"), n: data.filters.unassigned },
+      ];
 
   // Group activity by day (Today / Yesterday / dd/mm/yyyy).
   const yesterday = shiftDay(data.today, -1);
@@ -217,8 +218,6 @@ export default function TeamSpacePage() {
   return (
     <div className="page stack" style={{ gap: 16 }}>
       {header}
-
-      {sprint.limited_view && <div className="notice small">{t("ts.limited")}</div>}
 
       {/* Sprint header */}
       <section className={`card ${s.sprintCard}`} aria-label={sprint.name}>
@@ -244,10 +243,12 @@ export default function TeamSpacePage() {
               <div className={s.factN}>{sprint.projects.length === 1 ? t("ts.project_1") : t("ts.projects_n", { n: sprint.projects.length })}</div>
               <div className="muted tiny ellipsis" style={{ maxWidth: 220 }}>{sprint.projects.map((p) => p.name).join(" · ") || t("ts.no_projects")}</div>
             </div>
+            {!memberView && (
             <div>
               <div className="avatar-stack">{data.members.slice(0, 6).map((m) => <Avatar key={m.id} name={m.display_name} size={22} owner={m.role === "super_admin"} />)}</div>
               <div className="muted tiny" style={{ marginTop: 3 }}>{data.members.length === 1 ? t("ts.member_1") : t("ts.members_n", { n: data.members.length })}</div>
             </div>
+            )}
           </div>
         </div>
         <div className={s.sprintSide}>
@@ -256,13 +257,13 @@ export default function TeamSpacePage() {
             <span className="muted small">{t("ts.progress_of", { done: sprint.task_approved, total })}</span>
           </div>
           <div className={s.stack} role="img" aria-label={`${sprint.progress_pct}%`}>
-            {total > 0 && ["successfully_done", "in_review", "ready_for_review", "needs_changes", "in_progress", "todo"].map((st) => {
+            {total > 0 && ["completed", "in_progress", "todo"].map((st) => {
               const n = sprint.stage_counts[st as Stage] ?? 0;
               return n ? <span key={st} className={s[`s_${st}`]} style={{ width: `${(n / total) * 100}%` }} /> : null;
             })}
           </div>
           <div className={s.legend}>
-            {(["successfully_done", "in_review", "ready_for_review", "needs_changes", "in_progress", "todo"] as Stage[]).map((st) => (
+            {(["completed", "in_progress", "todo"] as Stage[]).map((st) => (
               <span key={st}><i className={`${s.dot} ${s[`s_${st}`]}`} />{t(`ts.col.${st}`)} {sprint.stage_counts[st] ?? 0}</span>
             ))}
           </div>
@@ -271,13 +272,11 @@ export default function TeamSpacePage() {
 
       {/* KPI strip */}
       <div className={s.kpis}>
-        <Kpi tone="s_ready_for_review" label={t("ts.kpi.ready")} n={k.ready_for_review}
-          hint={k.oldest_ready_hours != null ? t("ts.kpi.ready_hint", { age: age(k.oldest_ready_hours) }) : t("ts.kpi.none")} onClick={() => setFilter("waiting_review")} />
-        <Kpi tone="s_in_review" label={t("ts.kpi.in_review")} n={k.in_review} hint={t("ts.kpi.in_review_hint")} onClick={() => setFilter("waiting_review")} />
-        <Kpi tone="s_needs_changes" label={t("ts.kpi.needs_changes")} n={k.needs_changes} hint={t("ts.kpi.needs_changes_hint")} warn={k.needs_changes > 0} onClick={() => setFilter("needs_changes")} />
-        <Kpi tone="s_needs_changes" label={t("ts.kpi.overdue")} n={k.overdue}
-          hint={k.overdue_top_member ? t("ts.kpi.overdue_hint", { n: k.overdue_top_member.count, name: k.overdue_top_member.name }) : t("ts.kpi.none")} warn={k.overdue > 0} onClick={() => setFilter("overdue")} />
-        <Kpi tone="s_successfully_done" label={t("ts.kpi.approved_week")} n={k.approved_this_week} hint={t("ts.kpi.vs_last_week", { n: k.approved_last_week })} good={k.approved_this_week > 0} />
+        <Kpi tone="s_todo" label={t(memberView ? "ts.member.kpi.todo" : "ts.kpi.todo")} n={k.todo} hint={t(memberView ? "ts.member.kpi.todo_hint" : "ts.kpi.todo_hint")} />
+        <Kpi tone="s_in_progress" label={t(memberView ? "ts.member.kpi.in_progress" : "ts.kpi.in_progress")} n={k.in_progress} hint={t(memberView ? "ts.member.kpi.in_progress_hint" : "ts.kpi.in_progress_hint")} />
+        <Kpi tone="s_overdue" label={t(memberView ? "ts.member.kpi.overdue" : "ts.kpi.overdue")} n={k.overdue}
+          hint={memberView ? (k.overdue > 0 ? t("ts.member.kpi.overdue_hint") : t("ts.kpi.none")) : (k.overdue_top_member ? t("ts.kpi.overdue_hint", { n: k.overdue_top_member.count, name: k.overdue_top_member.name }) : t("ts.kpi.none"))} warn={k.overdue > 0} onClick={() => setFilter("overdue")} />
+        <Kpi tone="s_completed" label={t(memberView ? "ts.member.kpi.completed_week" : "ts.kpi.completed_week")} n={k.completed_this_week} hint={t("ts.kpi.vs_last_week", { n: k.completed_last_week })} good={k.completed_this_week > 0} />
       </div>
 
       {/* Quick filters */}
@@ -287,8 +286,8 @@ export default function TeamSpacePage() {
             {f.label} <span className={s.fcount}>{f.n}</span>
           </button>
         ))}
-        <span style={{ width: 8 }} />
-        {data.members.map((m) => (
+        {!memberView && <span style={{ width: 8 }} />}
+        {!memberView && data.members.map((m) => (
           <button key={m.id} type="button" className={`${s.avatarBtn}${person === m.id ? ` ${s.avatarOn}` : ""}`} aria-pressed={person === m.id}
             title={t("ts.filter.person", { name: m.display_name })} onClick={() => setPerson(person === m.id ? null : m.id)}>
             <Avatar name={m.display_name} size={26} owner={m.role === "super_admin"} />
@@ -299,8 +298,8 @@ export default function TeamSpacePage() {
         )}
       </div>
 
-      {/* Workload */}
-      <section className="card">
+      {/* Workload — full team view only */}
+      {!memberView && <section className="card">
         <div className={s.sectionHead}>
           <Users size={16} /><span className={s.sectionTitle}>{t("ts.workload")}</span><span className="muted small">{t("ts.workload_hint")}</span>
         </div>
@@ -322,7 +321,7 @@ export default function TeamSpacePage() {
                     : <Chip tone="green">{t("ts.load.balanced")}</Chip>}
                 </div>
                 <div className={s.stack} style={{ margin: "10px 0 0" }}>
-                  {STAGES.map((st) => (m.counts[st] ? <span key={st} className={s[`s_${st}`]} style={{ width: `${(m.counts[st] / Math.max(1, m.open + m.counts.successfully_done)) * 100}%` }} /> : null))}
+                  {STAGES.map((st) => (m.counts[st] ? <span key={st} className={s[`s_${st}`]} style={{ width: `${(m.counts[st] / Math.max(1, m.open + m.counts.completed)) * 100}%` }} /> : null))}
                 </div>
                 <div className={s.counts}>
                   {STAGES.map((st) => (
@@ -337,16 +336,16 @@ export default function TeamSpacePage() {
             ))}
           </div>
         )}
-      </section>
+      </section>}
 
       {/* Sprint board */}
       <section className="card">
         <div className={s.sectionHead}>
-          <Columns3 size={16} /><span className={s.sectionTitle}>{t("ts.board")}</span><span className="muted small grow">{t("ts.board_hint")}</span>
+          <Columns3 size={16} /><span className={s.sectionTitle}>{t(memberView ? "ts.member.board" : "ts.board")}</span><span className="muted small grow">{t(memberView ? "ts.member.board_hint" : "ts.board_hint")}</span>
           <button type="button" className="icon-btn" onClick={refresh} aria-label={t("common.retry")}><RefreshCcw size={14} /></button>
         </div>
         {total === 0 ? (
-          <Empty title={t("ts.board_empty")} hint={t("ts.board_empty_hint")} />
+          <Empty title={t(memberView ? "ts.member.board_empty" : "ts.board_empty")} hint={t(memberView ? "ts.member.board_empty_hint" : "ts.board_empty_hint")} />
         ) : (
           <div className={s.board}>
             {data.board.map((col) => {
@@ -362,21 +361,23 @@ export default function TeamSpacePage() {
                   </div>
                   {items.length === 0 && <div className="muted tiny" style={{ padding: "6px 8px" }}>{t("ts.col_empty")}</div>}
                   {shown.map((c) => (
-                    <article key={c.id} className={`task-card${c.has_blocker ? ` ${s.cardBlocked}` : ""}`} style={{ padding: 10, gap: 6 }}>
+                    <article key={c.id} className={`task-card ${s.card}${c.has_blocker ? ` ${s.cardBlocked}` : ""}`}>
                       <div className={s.cardTop}>
-                        <span className="mono">{c.key}</span>
-                        {c.project_name && <Chip>{c.project_name}</Chip>}
+                        <span className={`mono ${s.cardKey}`}>{c.key}</span>
+                        {c.project_name && <span className={`chip gray ${s.projChip}`} title={c.project_name}>{c.project_name}</span>}
                         {c.has_blocker && <Chip tone="red">{t("ts.blocked")}</Chip>}
-                      </div>
-                      <button type="button" className={s.cardTitle} onClick={() => openTask(router, c.key)}>{c.title}</button>
-                      <div className={s.cardFoot}>
-                        <span className={c.overdue ? s.warn : "muted"}>
-                          {cardMeta(c, t, age, data.today)}
-                        </span>
-                        <span className="row gap8" style={{ gap: 4 }}>
-                          <StageMenu stage={c.stage} role={role} stages={STAGES} freeMove={false} compact pending={pending === c.id}
+                        <span className={s.cardMenu}>
+                          <StageMenu stage={c.stage} role={role} stages={STAGES} iconOnly pending={pending === c.id}
                             labels={Object.fromEntries(STAGES.map((st) => [st, t(`ts.col.${st}`)]))}
                             onSelect={(to) => moveStage(c, to)} label={t("stage.change")} />
+                        </span>
+                      </div>
+                      <button type="button" className={s.cardTitle} title={c.title} onClick={() => openTask(router, c.key)}>{c.title}</button>
+                      <div className={s.cardFoot}>
+                        <span className={`${s.cardDate} ${c.overdue ? s.warn : "muted"}`} title={cardMeta(c, t, data.today)}>
+                          {cardMeta(c, t, data.today)}
+                        </span>
+                        <span className={s.cardWho}>
                           {c.assignee_name ? <Avatar name={c.assignee_name} size={20} /> : <Chip tone="amber">{t("ts.unassigned")}</Chip>}
                         </span>
                       </div>
@@ -394,70 +395,30 @@ export default function TeamSpacePage() {
         )}
       </section>
 
-      {/* Review queue · Blockers · Activity */}
+      {/* Blockers · Activity */}
       <div className={s.bottom}>
         <section className="card">
           <div className={s.sectionHead}>
-            <RefreshCcw size={15} /><span className={`${s.sectionTitle} grow`}>{t("ts.review_queue")}</span>
-            {data.review_queue.length > 0 && <Chip tone="amber">{data.review_queue.length}</Chip>}
-            <Link href="/reviews" className="link small">{t("common.view_all")}</Link>
-          </div>
-          {data.review_queue.length === 0 ? (
-            <Empty title={t("ts.review_empty")} hint={t("ts.review_empty_hint")} />
-          ) : (
-            data.review_queue.slice(0, 6).map((c) => (
-              <div key={c.id} className={s.listItem}>
-                <Avatar name={c.assignee_name ?? "–"} size={26} />
-                <div className={s.listMain}>
-                  <div className="row gap8" style={{ alignItems: "flex-start" }}>
-                    <button type="button" className={`${s.linkBtn} grow`} onClick={() => openTask(router, c.key)}>
-                      <span className="mono muted">{c.key}</span> · {c.title}
-                    </button>
-                    <span className="tiny strong" style={{ color: (c.waiting_hours ?? 0) >= 48 ? "#b42318" : undefined }}>{age(c.waiting_hours)}</span>
-                  </div>
-                  <div className="row gap8" style={{ marginTop: 4 }}>
-                    <Chip tone={c.stage === "in_review" ? "blue" : "amber"}>{t(`ts.col.${c.stage}`)}</Chip>
-                    <span className="muted tiny">{c.assignee_name ?? t("ts.unassigned")}</span>
-                  </div>
-                  {c.can_review && (
-                    <div className={s.actions}>
-                      <button type="button" className={`btn primary ${s.smallBtn}`} disabled={pending === c.id} onClick={() => moveStage(c, "successfully_done")}>{t("ts.approve")}</button>
-                      {c.stage === "ready_for_review" && (
-                        <button type="button" className={`btn ${s.smallBtn}`} disabled={pending === c.id} onClick={() => moveStage(c, "in_review")}>{t("ts.start_review")}</button>
-                      )}
-                      <button type="button" className={`btn ${s.smallBtn}`} disabled={pending === c.id} onClick={() => moveStage(c, "needs_changes")}>{t("ts.request_changes")}</button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </section>
-
-        <section className="card">
-          <div className={s.sectionHead}>
-            <AlertTriangle size={15} /><span className={`${s.sectionTitle} grow`}>{t("ts.attention")}</span>
+            <AlertTriangle size={15} /><span className={`${s.sectionTitle} grow`}>{t(memberView ? "ts.member.attention" : "ts.attention")}</span>
             {data.attention.length > 0 && <Chip tone="red">{data.attention.length}</Chip>}
           </div>
           {data.attention.length === 0 ? (
-            <Empty title={t("ts.attention_empty")} hint={t("ts.attention_empty_hint")} />
+            <Empty title={t(memberView ? "ts.member.attention_empty" : "ts.attention_empty")} hint={t(memberView ? "ts.member.attention_empty_hint" : "ts.attention_empty_hint")} />
           ) : (
             data.attention.slice(0, 8).map((x) => (
               <div key={x.task.id} className={s.listItem}>
-                <i className={`${s.dot} ${x.kind === "unassigned" ? s.s_todo : x.kind === "stuck_review" ? s.s_ready_for_review : s.s_needs_changes}`} style={{ marginTop: 6 }} />
+                <i className={`${s.dot} ${x.kind === "unassigned" ? s.s_todo : s.s_overdue}`} style={{ marginTop: 6 }} />
                 <div className={s.listMain}>
                   <div className="row gap8" style={{ alignItems: "flex-start" }}>
                     <button type="button" className={`${s.linkBtn} grow`} onClick={() => openTask(router, x.task.key)}>
                       <span className="mono muted">{x.task.key}</span> · {x.task.title}
                     </button>
                     {x.kind === "overdue" && <span className={`tiny strong ${s.warn}`}>{t("ts.late_n", { n: x.task.days_late })}</span>}
-                    {x.kind === "stuck_review" && <span className="tiny strong">{age(x.task.waiting_hours)}</span>}
                   </div>
                   <div className="row gap8" style={{ marginTop: 4, flexWrap: "wrap" }}>
-                    <Chip tone={x.kind === "unassigned" ? "gray" : x.kind === "stuck_review" ? "amber" : "red"}>{t(`ts.kind.${x.kind}`)}</Chip>
+                    <Chip tone={x.kind === "unassigned" ? "gray" : "red"}>{t(`ts.kind.${x.kind}`)}</Chip>
                     <span className="muted tiny">
                       {x.kind === "blocked" ? (x.reason ?? "") + (x.accountable_name ? ` · ${t("ts.waiting_for", { name: x.accountable_name })}` : "")
-                        : x.kind === "stuck_review" ? t("ts.stuck_for", { age: age(x.task.waiting_hours) })
                         : x.kind === "unassigned" ? t("ts.unassigned_ends", { n: x.days_left ?? 0 })
                         : x.task.assignee_name ?? t("ts.unassigned")}
                     </span>
@@ -470,10 +431,10 @@ export default function TeamSpacePage() {
 
         <section className="card">
           <div className={s.sectionHead}>
-            <Activity size={15} /><span className={`${s.sectionTitle} grow`}>{t("ts.activity")}</span>
+            <Activity size={15} /><span className={`${s.sectionTitle} grow`}>{t(memberView ? "ts.member.activity" : "ts.activity")}</span>
           </div>
           {data.activity.length === 0 ? (
-            <Empty title={t("ts.activity_empty")} hint={t("ts.activity_empty_hint")} />
+            <Empty title={t(memberView ? "ts.member.activity_empty" : "ts.activity_empty")} hint={t(memberView ? "ts.member.activity_empty_hint" : "ts.activity_empty_hint")} />
           ) : (
             actGroups.map((g, gi) => (
               <div key={g.label + gi}>
@@ -516,11 +477,9 @@ function Kpi({ label, n, hint, tone, warn, good, onClick }: { label: string; n: 
   );
 }
 
-function cardMeta(c: Card, t: (k: string, v?: Record<string, string | number>) => string, age: (h: number | null) => string, today: string) {
-  if (c.stage === "successfully_done") return c.approved_on === today ? t("ts.approved_today") : c.approved_on ? t("ts.approved_on", { date: fmtDate(c.approved_on) }) : "";
+function cardMeta(c: Card, t: (k: string, v?: Record<string, string | number>) => string, today: string) {
+  if (c.stage === "completed") return c.approved_on === today ? t("ts.completed_today") : c.approved_on ? t("ts.completed_on", { date: fmtDate(c.approved_on) }) : "";
   if (c.overdue && c.due_date) return t("ts.overdue_on", { date: fmtDate(c.due_date) });
-  if ((c.stage === "ready_for_review" || c.stage === "in_review") && c.waiting_hours != null) return t("ts.waiting", { age: age(c.waiting_hours) });
-  if (c.comment_count > 0 && c.stage === "in_review") return t("ts.comments_n", { n: c.comment_count });
   if (c.due_date) return t("ts.due_on", { date: fmtDate(c.due_date) });
   return "";
 }

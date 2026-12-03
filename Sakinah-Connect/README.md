@@ -8,11 +8,9 @@ Stack: **Node.js · Next.js 15 · React 19 · PostgreSQL**. This module lives un
 
 - Hierarchy: **Project → Milestone → Task → Subtask**
 - Roles: **Super Admin** (protected master), **Manager**, **Employee**
-- Two dashboards:
-  - **Admin** (`/admin`) — Super Admin & Manager
-  - **User** (`/today`, My Work) — Employee
-- Task stages: To Do → In Progress → Ready for Review → In Review → Needs Changes → Approved  
-  Review destinations (In Review / Needs Changes / Approved): Super Admin & Manager only
+- Everyone lands on **Today** (`/today`); My Work is in the sidebar for all roles
+- Admin tools live in **Settings → Admin settings** (`/settings?tab=admin`) — Super Admin only: Overview, Team Spaces (departments), Workspace, Members, Deleted items
+- Task stages: To Do → In Progress → Completed (free moves between them; Super Admin / project administrators / the assignee and collaborators can change status)
 - Views: Kanban, Board, List, Calendar
 - Comments with opened vs mark-as-read receipts, private attachments, blockers, acceptance checks, soft-delete recovery
 - English + Arabic (RTL), Africa/Cairo dates (`dd/mm/yyyy`), 12-hour times
@@ -40,8 +38,8 @@ Local accounts after bootstrap + demo activation (change before any shared deplo
 
 | Role | Email | Password | Lands on |
 |------|-------|----------|----------|
-| Super Admin | `owner@sakinah.local` | value of `OWNER_PASSWORD` in `.env` (quote if it contains `#`) | `/admin` |
-| Employee | starts Pending; demo may use `engineer@sakinah.local` | activate from **Settings → Members** | `/today` |
+| Super Admin | `owner@sakinah.local` | value of `OWNER_PASSWORD` in `.env` (quote if it contains `#`) | `/today` |
+| Employee | starts Pending; demo may use `engineer@sakinah.local` | activate from **Settings → Admin settings → Members** | `/today` |
 
 Super Admin can add **Managers** and **Employees** from Settings. Quote passwords that contain `#` in `.env`.
 

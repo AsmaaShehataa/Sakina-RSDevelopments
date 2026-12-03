@@ -1,0 +1,51 @@
+/* Dark theme: token overrides applied via <html data-theme="dark">.
+   Kept out of globals.css on purpose. Surfaces that use hard-coded colours stay light-ish. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --white: #1b1d1a;
+  --canvas: #121411;
+  --table-head: #20231f;
+  --border: #2f332d;
+  --black: #eef1ea;
+  --text: #e4e7e1;
+  --muted: #9aa19a;
+  --chip-gray-bg: #2a2d29;
+  --chip-gray-fg: #c9cdc6;
+  --chip-green-bg: #1f3326;
+  --chip-green-fg: #9fd6af;
+  --chip-amber-bg: #3a301a;
+  --chip-amber-fg: #e7c77d;
+  --chip-red-bg: #3d2220;
+  --chip-red-fg: #f0a39c;
+  --chip-purple-bg: #2b2640;
+  --chip-purple-fg: #c4b8f0;
+  --chip-blue-bg: #1e2c3d;
+  --chip-blue-fg: #a9c6ea;
+  --chip-lime-bg: #27331a;
+  --chip-lime-fg: #c3e88f;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+/* Lime active nav item keeps dark text for contrast. */
+html[data-theme="dark"] .nav-item.active,
+html[data-theme="dark"] .nav-item.active svg {
+  color: #111310;
+}
+html[data-theme="dark"] .nav-item.active::after {
+  background: #111310;
+}
+html[data-theme="dark"] .btn.primary:hover {
+  background: #d6dad1;
+}
+html[data-theme="dark"] .btn.danger {
+  background: var(--white);
+}
+html[data-theme="dark"] input:focus,
+html[data-theme="dark"] select:focus,
+html[data-theme="dark"] textarea:focus {
+  border-color: #4a5047;
+}
+html[data-theme="dark"] .table tbody tr:hover,
+html[data-theme="dark"] .bell-foot,
+html[data-theme="dark"] .notif-actions {
+  background: #20231f;
+}

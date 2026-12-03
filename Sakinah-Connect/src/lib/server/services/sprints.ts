@@ -68,7 +68,7 @@ const STATS_VISIBLE = (actorId: string, isSA: boolean) => `
   ) as task_total,
   (select count(*)::int from tasks t
     left join projects p on p.id = t.project_id
-    where t.deleted_at is null and t.stage='successfully_done'
+    where t.deleted_at is null and t.stage='completed'
       and (p.sprint_id = s.id or (t.project_id is null and t.sprint_id = s.id))
       and (${isSA ? "true" : `(
         (t.project_id is not null and exists (select 1 from project_members pm where pm.project_id=t.project_id and pm.member_id='${actorId}'))

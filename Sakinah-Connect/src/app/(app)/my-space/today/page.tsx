@@ -63,7 +63,7 @@ function dayBounds() {
 }
 
 function isOpenStage(stage: Stage) {
-  return stage !== "successfully_done";
+  return stage !== "completed";
 }
 
 export default function MySpaceTodayPage() {

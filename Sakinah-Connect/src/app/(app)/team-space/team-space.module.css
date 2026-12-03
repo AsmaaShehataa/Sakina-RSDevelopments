@@ -20,12 +20,10 @@
 
 .s_todo { background: var(--stage-todo); }
 .s_in_progress { background: var(--stage-in_progress); }
-.s_ready_for_review { background: #f59e0b; }
-.s_in_review { background: #6b9bd1; }
-.s_needs_changes { background: var(--stage-needs_changes); }
-.s_successfully_done { background: var(--stage-successfully_done); }
+.s_overdue { background: #d4544a; }
+.s_completed { background: var(--stage-completed); }
 
-.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .kpiLabel { display: flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--muted); }
 .kpiN { font-size: 24px; font-weight: 650; margin: 4px 0 2px; }
 .warn { color: #b42318; }
@@ -46,20 +44,32 @@
 .person { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--white); min-width: 0; }
 .personOver { border-color: #f3b4ad; background: #fffafa; }
 .personHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.counts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; text-align: center; margin-top: 8px; }
+.counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; text-align: center; margin-top: 8px; }
 .countN { font-size: 13px; font-weight: 650; }
 .countL { font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .loadRow { display: flex; justify-content: space-between; font-size: var(--fs-meta); color: var(--muted); margin-top: 8px; }
 
-.board { display: grid; grid-template-columns: repeat(6, minmax(170px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 4px; }
-.col { min-height: 120px; }
+/* Board: three equal columns that never overflow the page; scrolls sideways on small screens. */
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.col { min-width: 0; min-height: 120px; }
+.col :global(.kanban-col-head) { min-width: 0; flex-wrap: nowrap; }
+.col :global(.kanban-col-title) { min-width: 0; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.col :global(.kanban-count) { flex: 0 0 auto; }
 .colMore { font: inherit; font-size: 12px; color: var(--muted); background: none; border: none; cursor: pointer; padding: 4px; }
-.cardTop { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
-.cardTitle { font-size: 13px; font-weight: 550; text-align: start; line-height: 1.35; overflow-wrap: anywhere; background: none; border: none; padding: 0; font-family: inherit; color: inherit; cursor: pointer; }
-.cardFoot { display: flex; align-items: center; gap: 6px; justify-content: space-between; font-size: 11px; }
+
+/* Compact card: [key · project · … menu] / title / [date …… avatar]. Nothing wraps; long text is cut with an ellipsis. */
+.card { padding: 10px; gap: 6px; min-width: 0; overflow: hidden; }
+.cardTop { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; font-size: 11px; color: var(--muted); }
+.cardKey { flex: 0 0 auto; white-space: nowrap; }
+.projChip { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.cardMenu { margin-inline-start: auto; flex: 0 0 auto; display: inline-flex; align-items: center; }
+.cardTitle { font-size: 13px; font-weight: 550; text-align: start; line-height: 1.35; overflow-wrap: anywhere; background: none; border: none; padding: 0; font-family: inherit; color: inherit; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cardFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 22px; font-size: 11px; }
+.cardDate { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+.cardWho { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: flex-end; }
 .cardBlocked { border-color: #f3b4ad !important; }
 
-.bottom { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .listItem { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); min-width: 0; }
 .listItem:last-child { border-bottom: none; }
 .listMain { min-width: 0; flex: 1; }
@@ -81,7 +91,7 @@
   .sprintCard { grid-template-columns: minmax(0, 1fr); }
   .sprintSide { border-inline-start: none; padding-inline-start: 0; border-top: 1px solid var(--border); padding-top: 14px; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .board { grid-template-columns: repeat(6, minmax(220px, 82vw)); scroll-snap-type: x mandatory; }
+  .board { grid-template-columns: repeat(3, minmax(240px, 82vw)); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
   .board > * { scroll-snap-align: start; }
   .headActions { margin-inline-start: 0; width: 100%; }
 }

@@ -44,7 +44,9 @@ export const ASSIGNABLE_ROLES = ["employee", "manager", "super_admin"] as const;
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 
 export function homePathForRole(role: Role | string): string {
-  return isSuperAdmin(role) ? "/admin" : "/today";
+  // The standalone /admin page was removed; everyone lands on Today. Admin tools live in /settings?tab=admin.
+  void role;
+  return "/today";
 }
 
 export const ROLE_RANK: Record<string, number> = {

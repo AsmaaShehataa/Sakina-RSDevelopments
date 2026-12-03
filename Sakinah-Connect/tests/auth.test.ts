@@ -76,13 +76,22 @@ describe("2. Super Admin authority cannot be acquired", () => {
 });
 
 describe("Forgot password", () => {
-  it("prepares a reset link for an active member without revealing unknown emails", async () => {
+  it("prepares a reset link for an active member without revealing unknown emails or returning the URL by default", async () => {
     resetThrottle();
     const fx = await fixture();
+    const prev = process.env.AUTH_RETURN_RESET_URL;
+    delete process.env.AUTH_RETURN_RESET_URL;
+
     const unknown = await requestPasswordReset({ email: `nobody-${Date.now()}@test.local` }, "127.0.0.1");
     expect(unknown.ok).toBe(true);
-    expect((unknown as any).reset_url).toBeUndefined();
+    expect(unknown.reset_url).toBeUndefined();
 
+    const locked = await requestPasswordReset({ email: fx.engineerEmail }, "127.0.0.1");
+    expect(locked.ok).toBe(true);
+    expect(locked.reset_url).toBeUndefined();
+
+    process.env.AUTH_RETURN_RESET_URL = "1";
+    resetThrottle();
     const res = await requestPasswordReset({ email: fx.engineerEmail }, "127.0.0.1");
     expect(res.ok).toBe(true);
     expect(res.reset_url).toBeTruthy();
@@ -90,6 +99,9 @@ describe("Forgot password", () => {
     await resetWithToken(token, { password: "fresh-password-99" });
     const again = await login({ email: fx.engineerEmail, password: "fresh-password-99" }, "127.0.0.1");
     expect(again.actor.id).toBe(fx.engineer.id);
+
+    if (prev === undefined) delete process.env.AUTH_RETURN_RESET_URL;
+    else process.env.AUTH_RETURN_RESET_URL = prev;
   });
 });
 

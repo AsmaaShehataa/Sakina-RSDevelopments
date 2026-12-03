@@ -3,9 +3,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { en } from "./dict/en";
 import { ar } from "./dict/ar";
 import { teamSpaceAr, teamSpaceEn } from "./dict/team-space";
+import { todayAr, todayEn } from "./dict/today";
+import { settingsAr, settingsEn } from "./dict/settings";
+import { navAr, navEn } from "./dict/nav";
+import { sparksAr, sparksEn } from "./dict/sparks";
+import { memberWorkflowAr, memberWorkflowEn } from "./dict/team-space-member";
 
 export type Lang = "en" | "ar";
-const dicts: Record<Lang, Record<string, string>> = { en: { ...en, ...teamSpaceEn }, ar: { ...ar, ...teamSpaceAr } };
+const dicts: Record<Lang, Record<string, string>> = { en: { ...en, ...teamSpaceEn, ...todayEn, ...settingsEn, ...navEn, ...sparksEn, ...memberWorkflowEn }, ar: { ...ar, ...teamSpaceAr, ...todayAr, ...settingsAr, ...navAr, ...sparksAr, ...memberWorkflowAr } };
 
 type I18n = { lang: Lang; dir: "ltr" | "rtl"; t: (key: string, vars?: Record<string, string | number>) => string; setLang: (l: Lang) => void };
 const Ctx = createContext<I18n>({ lang: "en", dir: "ltr", t: (k) => k, setLang: () => {} });

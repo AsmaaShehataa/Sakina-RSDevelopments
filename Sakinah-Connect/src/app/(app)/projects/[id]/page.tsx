@@ -283,8 +283,8 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
             defaultView="list"
             views={["list"]}
             showSelector={false}
-            listGroupBy="stage"
-            groupModes={["stage", "assignee", "sprint"]}
+            listGroupBy="none"
+            groupModes={["none", "stage", "assignee", "sprint"]}
             notionToolbar
             defaultPropsVisible={{ project: false, sprint: true }}
             propertyKeys={[
@@ -297,9 +297,22 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
               "subtasks",
               "status",
             ]}
-            filterFields={["sprint", "status", "assignee"]}
+            filterFields={["status", "assignee", "sprint"]}
             assignees={assignees}
             onRefresh={refresh}
+            canQuickCreate={!!defaultMsId}
+            onQuickCreate={
+              defaultMsId
+                ? async (title) => {
+                    await post(
+                      "/tasks",
+                      { project_id: id, milestone_id: defaultMsId, title },
+                      newKey(),
+                    );
+                    toast(t("task.created_quick"), "success");
+                  }
+                : undefined
+            }
             emptyAction={
               defaultMsId ? (
                 <button

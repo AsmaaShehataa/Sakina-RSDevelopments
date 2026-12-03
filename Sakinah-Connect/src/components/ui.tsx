@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Lock, X } from "lucide-react";
+import { Check, ChevronDown, Lock, MoreHorizontal, X } from "lucide-react";
 import { initials } from "@/lib/shared/format";
-import { BOARD_STAGES, STAGES, TRANSITIONS, type Stage } from "@/lib/shared/constants";
+import { BOARD_STAGES, STAGES, type Stage } from "@/lib/shared/constants";
 import { useT } from "@/lib/client/i18n";
 
 // ------------------------------------------------------------------ small pieces
@@ -27,13 +27,10 @@ export function Chip({ tone = "gray", children, title }: { tone?: "gray" | "gree
 }
 
 /** Board status colors: To-do grey · In progress light yellow · Complete green. */
-export const STAGE_TONE: Record<Stage, "gray" | "amber" | "green" | "purple" | "red" | "lime"> = {
+export const STAGE_TONE: Record<Stage, "gray" | "amber" | "green"> = {
   todo: "gray",
   in_progress: "amber",
-  ready_for_review: "amber",
-  in_review: "amber",
-  needs_changes: "red",
-  successfully_done: "green",
+  completed: "green",
 };
 export function StageChip({ stage }: { stage: Stage }) {
   const { t } = useT();
@@ -136,8 +133,8 @@ export function normalizeStageCounts(input?: StageCounts | null, fallbackTotal =
   }
   const sum = STAGES.reduce((a, s) => a + out[s], 0);
   if (sum === 0 && fallbackTotal > 0) {
-    out.successfully_done = Math.max(0, Math.min(fallbackDone, fallbackTotal));
-    out.todo = Math.max(0, fallbackTotal - out.successfully_done);
+    out.completed = Math.max(0, Math.min(fallbackDone, fallbackTotal));
+    out.todo = Math.max(0, fallbackTotal - out.completed);
   }
   return out;
 }
@@ -161,7 +158,7 @@ export function taskProgressLabel(
   return t("progress.summary", { done: finished, left, pct });
 }
 
-/** Colored pipeline bar mirroring To Do → Successfully Done. */
+/** Colored pipeline bar mirroring To Do → Completed. */
 export function StageProgressLine({
   counts,
   thick = false,
@@ -180,7 +177,7 @@ export function StageProgressLine({
   const title = STAGES.filter((s) => by[s] > 0)
     .map((s) => `${t(`stage.${s}`)} ${by[s]}`)
     .join(" · ");
-  const finished = by.successfully_done;
+  const finished = by.completed;
   const pct = Math.round((finished / sum) * 100);
   return (
     <div
@@ -221,7 +218,7 @@ export function TaskProgress({
   if (!sum) {
     return <div className={`task-progress${compact ? " is-compact" : ""}`}>{t("progress.no_tasks_yet")}</div>;
   }
-  const finished = done ?? by.successfully_done;
+  const finished = done ?? by.completed;
   const { left, pct } = taskProgressParts(finished, sum);
   return (
     <div className={`task-progress${compact ? " is-compact" : ""}`}>
@@ -498,10 +495,9 @@ export function Menu({
   );
 }
 
-/** The one Stage control: used by the side page, the List dropdown and Kanban's keyboard Move. */
+/** The one Stage control: To Do · In Progress · Completed. Used by the side page, List rows, boards and cards. */
 export function StageMenu({
   stage,
-  role,
   onSelect,
   pending,
   compact = true,
@@ -509,77 +505,42 @@ export function StageMenu({
   fixed = true,
   stages,
   labels,
-  freeMove = true,
+  iconOnly = false,
 }: {
   stage: Stage;
-  role: "super_admin" | "manager" | "employee" | "owner" | "engineer";
+  /** Kept for call-site compatibility: moves are allowed between all three statuses (the server decides who may). */
+  role?: string;
   onSelect: (to: Stage) => void;
   pending?: boolean;
   compact?: boolean;
   label?: string;
   /** Use fixed menu positioning so table overflow does not clip the list. */
   fixed?: boolean;
-  /** Limit options (default: Todo / In progress / Completed). */
+  /** Limit options (default: To Do / In Progress / Completed). */
   stages?: readonly Stage[];
   /** Optional display labels keyed by stage. */
   labels?: Partial<Record<Stage, string>>;
-  /** Allow any listed stage without transition / role gating (board mode). Default true. */
+  /** @deprecated Ignored: every move between the three statuses is allowed. */
   freeMove?: boolean;
+  /** Small icon-only trigger that does not repeat the status label (for compact cards). */
+  iconOnly?: boolean;
 }) {
   const { t } = useT();
-  const canAdmin = role === "super_admin" || role === "owner" || role === "manager";
   const options = stages ?? BOARD_STAGES;
   const boardLabel = (s: Stage) => {
     if (s === "todo") return t("sprint_board.stage.todo");
     if (s === "in_progress") return t("sprint_board.stage.in_progress");
-    if (s === "successfully_done") return t("sprint_board.stage.completed");
-    return t(`stage.${s}`);
+    return t("sprint_board.stage.completed");
   };
   const display = (s: Stage) => labels?.[s] ?? boardLabel(s);
-  // Map review pipeline stages onto the simplified board option for highlight.
-  const current =
-    freeMove && !options.includes(stage)
-      ? stage === "successfully_done"
-        ? "successfully_done"
-        : stage === "todo"
-          ? "todo"
-          : "in_progress"
-      : stage;
-  const items: MenuItem[] = options.map((s) => {
-    if (freeMove) {
-      return {
-        key: s,
-        label: display(s),
-        checked: s === current,
-        disabled: s === current,
-        icon: <span className={`stage-dot stage-${s}`} aria-hidden />,
-        onSelect: () => onSelect(s),
-      };
-    }
-    const rule = TRANSITIONS[stage]?.[s];
-    const adminOnly = !!rule?.adminOnly;
-    let disabled = false;
-    let hint: string | undefined;
-    if (s === stage) disabled = false;
-    else if (!rule) {
-      disabled = true;
-      hint = t("stage.not_next", { from: t(`stage.${stage}`) });
-    } else if (adminOnly && !canAdmin) {
-      disabled = true;
-      hint = t("stage.owner_only");
-    }
-    return {
-      key: s,
-      label: display(s),
-      checked: s === stage,
-      disabled: disabled || s === stage,
-      hint,
-      lock: adminOnly && !canAdmin,
-      icon: <span className={`stage-dot stage-${s}`} aria-hidden />,
-      onSelect: () => onSelect(s),
-    };
-  });
-  const triggerStage = freeMove ? current : stage;
+  const items: MenuItem[] = options.map((s) => ({
+    key: s,
+    label: display(s),
+    checked: s === stage,
+    disabled: s === stage,
+    icon: <span className={`stage-dot stage-${s}`} aria-hidden />,
+    onSelect: () => onSelect(s),
+  }));
   return (
     <Menu
       label={label ?? t("stage.change")}
@@ -588,11 +549,17 @@ export function StageMenu({
       fixed={fixed}
       items={items}
       trigger={
-        <span className={`stage-btn ${STAGE_TONE[triggerStage]}${compact ? " compact" : ""}`}>
-          {pending ? <Spinner size={11} /> : null}
-          {display(triggerStage)}
-          <ChevronDown size={13} />
-        </span>
+        iconOnly ? (
+          <span className="icon-btn" style={{ width: 22, height: 22 }}>
+            {pending ? <Spinner size={11} /> : <MoreHorizontal size={14} />}
+          </span>
+        ) : (
+          <span className={`stage-btn ${STAGE_TONE[stage]}${compact ? " compact" : ""}`}>
+            {pending ? <Spinner size={11} /> : null}
+            {display(stage)}
+            <ChevronDown size={13} />
+          </span>
+        )
       }
     />
   );

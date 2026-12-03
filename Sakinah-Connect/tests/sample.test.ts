@@ -13,7 +13,7 @@ describe("Sample workspace data", () => {
 
     const all = await listTasks(pool(), fx.owner, { limit: "200" });
     expect(all.total).toBe(19);
-    expect(all.stage_counts).toMatchObject({ successfully_done: 8, ready_for_review: 3, in_review: 1, in_progress: 5, needs_changes: 2, todo: 0 });
+    expect(all.stage_counts).toMatchObject({ completed: 8, in_progress: 11, todo: 0 });
 
     const projects = await listProjects(pool(), fx.owner, {});
     const by = Object.fromEntries(projects.items.map((p: any) => [p.name, p]));
@@ -24,14 +24,14 @@ describe("Sample workspace data", () => {
     expect(projects.counts).toMatchObject({ software: 3, automation: 3, total: 6 });
 
     const today = await todaySummary(pool(), fx.owner);
-    expect(today.counts).toMatchObject({ ready_for_review: 3, in_review: 1, in_progress: 5, needs_changes: 2 });
+    expect(today.counts).toMatchObject({ in_progress: 11 });
     expect(today.needs_attention.some((t: any) => t.overdue)).toBe(true);
     expect(today.needs_attention.some((t: any) => t.has_blocker)).toBe(true);
     expect((await recentComments(pool(), fx.engineer, { limit: 3 })).total).toBeGreaterThan(3);
     expect((await recentComments(pool(), fx.owner, { limit: 3 })).total).toBeGreaterThan(3);
 
     const ready = all.items.find((t: any) => t.title === "Attendance import preview");
-    expect(ready).toMatchObject({ key: "HR-005", stage: "ready_for_review", sub_done: 5, sub_total: 5 });
+    expect(ready).toMatchObject({ key: "HR-005", stage: "in_progress", sub_done: 5, sub_total: 5 });
     const partial = all.items.find((t: any) => t.title === "Import error report");
     expect([partial.sub_done, partial.sub_total]).toEqual([1, 3]);
 

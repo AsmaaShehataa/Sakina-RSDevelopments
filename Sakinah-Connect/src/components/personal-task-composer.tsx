@@ -344,7 +344,7 @@ export function PersonalTaskComposer({
   const stageLabel = (s: Stage) => {
     if (s === "todo") return t("sprint_board.stage.todo");
     if (s === "in_progress") return t("sprint_board.stage.in_progress");
-    if (s === "successfully_done") return t("sprint_board.stage.completed");
+    if (s === "completed") return t("sprint_board.stage.completed");
     return t(`stage.${s}`);
   };
   const activeType = TYPE_META[itemType];

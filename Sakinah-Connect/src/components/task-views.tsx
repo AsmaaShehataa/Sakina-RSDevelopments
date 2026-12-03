@@ -96,8 +96,8 @@ const SORT_OPTIONS: { field: SortField; labelKey: string; icon: LucideIcon; defa
 
 const BOARD_BUCKET_STAGES: Record<BoardBucket, Stage[]> = {
   todo: ["todo"],
-  in_progress: ["in_progress", "ready_for_review", "in_review", "needs_changes"],
-  complete: ["successfully_done"],
+  in_progress: ["in_progress"],
+  complete: ["completed"],
 };
 
 function boardBucketFor(stage: Stage): BoardBucket {
@@ -186,11 +186,8 @@ async function changeStage(
     invalidateAll();
   } catch (e) {
     const err = e as ApiError;
-    if (err.code === "owner_only_stage" || err.code === "owner_only") toast(err.message || t("stage.owner_only"), "error");
-    else if (err.code === "not_ready_for_review") {
-      toast(t("task.ready_checklist_toast"), "info");
-      open?.();
-    } else error(e);
+    if (err.code === "owner_only" || err.code === "assignee_only_status") toast(err.message || t("stage.owner_only"), "error");
+    else error(e);
   }
 }
 
@@ -232,7 +229,7 @@ function TaskCard({
   const boardLabels: Partial<Record<Stage, string>> = {
     todo: t("sprint_board.stage.todo"),
     in_progress: t("sprint_board.stage.in_progress"),
-    successfully_done: t("sprint_board.stage.completed"),
+    completed: t("sprint_board.stage.completed"),
   };
   const urgencyLabel = t(`priority.${Number(task.priority) >= 5 ? 5 : Number(task.priority) <= 1 ? 1 : 3}`);
 
@@ -240,11 +237,11 @@ function TaskCard({
     const bucket = boardBucketFor(task.stage);
     const estimateLabel = formatEstimateLabel(task.estimate_minutes, t);
     const collab = task.collaborators ?? [];
-    return (
+  return (
       <article className="task-card is-board">
         <div className="task-card-top">
           <BoardUrgency priority={task.priority} label={urgencyLabel} />
-          <span className="grow" />
+        <span className="grow" />
           <Menu
             label={t("common.more")}
             align="end"
@@ -252,7 +249,7 @@ function TaskCard({
             trigger={
               <span className="task-card-more" title={t("common.more")}>
                 <MoreHorizontal size={14} />
-              </span>
+        </span>
             }
             items={[
               { key: "open", label: t("task.open"), onSelect: onOpen },
@@ -265,13 +262,13 @@ function TaskCard({
               })),
             ]}
           />
-        </div>
+      </div>
         <button type="button" className="task-card-open task-card-open-center" onClick={onOpen}>
           <div className="task-card-title">{task.title}</div>
           {(task.project_name || task.sprint_name) && (
             <div className="task-card-context muted tiny">
               {[task.project_name, task.sprint_name].filter(Boolean).join(" · ")}
-            </div>
+      </div>
           )}
         </button>
         <button type="button" className="task-hover-open task-card-hover-open" onClick={onOpen}>
@@ -279,8 +276,8 @@ function TaskCard({
         </button>
         {(overdue || task.has_blocker) && (
           <div className="task-card-flags">
-            {overdue && <span className="chip red">{t("task.overdue")}</span>}
-            {task.has_blocker && <span className="chip amber">{t("task.blocked")}</span>}
+        {overdue && <span className="chip red">{t("task.overdue")}</span>}
+        {task.has_blocker && <span className="chip amber">{t("task.blocked")}</span>}
           </div>
         )}
         <div className="task-card-props">
@@ -340,7 +337,7 @@ function TaskCard({
     <article className="task-card">
       <button type="button" className="task-card-open" onClick={onOpen}>
         <div className="task-card-top">
-          <span className="grow" />
+        <span className="grow" />
           <PriorityChip priority={task.priority} compact />
           {overdue && <span className="chip red">{t("task.overdue")}</span>}
           {task.has_blocker && <span className="chip amber">{t("task.blocked")}</span>}
@@ -453,9 +450,9 @@ export function KanbanBoard({
     return STAGES.map((s) => ({
       key: s,
       label: t(`stage.${s}`),
-      tone: (s === "todo" ? "gray" : s === "successfully_done" ? "green" : s === "needs_changes" ? "amber" : "amber") as KanbanColumn["tone"],
+      tone: (s === "todo" ? "gray" : s === "completed" ? "green" : "amber") as KanbanColumn["tone"],
       items: items.filter((i) => i.stage === s),
-      icon: s === "todo" ? Circle : s === "successfully_done" ? CheckCircle2 : PlayCircle,
+      icon: s === "todo" ? Circle : s === "completed" ? CheckCircle2 : PlayCircle,
     }));
   }, [compactBuckets, groupBy, items, t]);
 
@@ -512,7 +509,7 @@ export function KanbanBoard({
                   />
                 ))}
                 {!col.items.length && <div className="kanban-col-placeholder muted tiny">{t("view.empty_board_col")}</div>}
-              </div>
+          </div>
             )}
           </section>
         );
@@ -750,6 +747,11 @@ type AssigneeOpt = { id: string; display_name: string; role?: string | null };
 
 const RELATIONSHIP_VALUES: RelationshipFilterValue[] = ["assigned", "assigned_by", "collaborating"];
 const STATUS_BUCKET_VALUES: BoardBucket[] = ["todo", "in_progress", "complete"];
+const STATUS_FILTER_ALL = "all";
+
+function statusFilterIsActive(values: string[]) {
+  return values.some((v) => v !== STATUS_FILTER_ALL);
+}
 
 function filterFieldIcon(field: PropFilterField): LucideIcon {
   if (field === "sprint") return Timer;
@@ -887,7 +889,7 @@ function TableEstimateCell({
             }
           }}
         />
-      </span>
+              </span>
     );
   }
 
@@ -1087,7 +1089,7 @@ function ViewSettings({
   const propsList = TABLE_PROPS.filter((p) => propertyKeys.includes(p.key));
   const visibleCount = propsList.filter((p) => propsVisible[p.key]).length;
   const groupLabel =
-    groupBy === "none" ? t("view.group_none") : t(`view.group_${groupBy === "stage" ? "stage" : groupBy}`);
+    groupBy === "none" ? t("view.group_all") : t(`view.group_${groupBy === "stage" ? "stage" : groupBy}`);
 
   const labelForValue = (field: PropFilterField, id: string) => {
     const opt = filterOptions.find((o) => o.field === field)?.values.find((v) => v.id === id);
@@ -1096,7 +1098,10 @@ function ViewSettings({
 
   const summarizeFilter = (f: PropFilter) => {
     if (!f.values.length) return t(`view.filter_field_${f.field}`);
-    const labels = f.values.map((v) => labelForValue(f.field, v));
+    if (f.field === "status" && !statusFilterIsActive(f.values)) {
+      return `${t("view.filter_field_status")}: ${t("view.filter_is")} ${t("view.filter_all_statuses")}`;
+    }
+    const labels = f.values.filter((v) => v !== STATUS_FILTER_ALL).map((v) => labelForValue(f.field, v));
     const joined = labels.length <= 2 ? labels.join(", ") : `${labels[0]} +${labels.length - 1}`;
     return `${t(`view.filter_field_${f.field}`)}: ${t("view.filter_is")} ${joined}`;
   };
@@ -1109,7 +1114,8 @@ function ViewSettings({
       return;
     }
     const id = newFilterId(field);
-    onFilters([...filters, { id, field, values: [] }]);
+    // Status defaults to All — no narrowing until a concrete bucket is picked.
+    onFilters([...filters, { id, field, values: field === "status" ? [STATUS_FILTER_ALL] : [] }]);
     setEditingId(id);
     setFiltersSub("edit");
   };
@@ -1119,6 +1125,21 @@ function ViewSettings({
 
   const toggleEditValue = (valueId: string) => {
     if (!editing) return;
+    if (editing.field === "status") {
+      if (valueId === STATUS_FILTER_ALL) {
+        onFilters(filters.map((f) => (f.id === editing.id ? { ...f, values: [STATUS_FILTER_ALL] } : f)));
+        return;
+      }
+      const withoutAll = editing.values.filter((v) => v !== STATUS_FILTER_ALL);
+      const has = withoutAll.includes(valueId);
+      const next = has ? withoutAll.filter((v) => v !== valueId) : [...withoutAll, valueId];
+      onFilters(
+        filters.map((f) =>
+          f.id === editing.id ? { ...f, values: next.length ? next : [STATUS_FILTER_ALL] } : f,
+        ),
+      );
+      return;
+    }
     const has = editing.values.includes(valueId);
     const nextValues = has ? editing.values.filter((v) => v !== valueId) : [...editing.values, valueId];
     onFilters(filters.map((f) => (f.id === editing.id ? { ...f, values: nextValues } : f)));
@@ -1187,7 +1208,7 @@ function ViewSettings({
             <button type="button" className="notion-settings-close" onClick={() => setOpen(false)} aria-label={t("common.close")}>
               <X size={14} />
             </button>
-          </div>
+            </div>
 
           {panel === "main" && (
             <div className="notion-settings-list">
@@ -1214,8 +1235,14 @@ function ViewSettings({
                 <ListFilter size={15} aria-hidden />
                 <span className="grow">{t("view.filter")}</span>
                 <span className="muted tiny">
-                  {filters.filter((f) => f.values.length).length
-                    ? String(filters.filter((f) => f.values.length).length)
+                  {filters.filter((f) =>
+                    f.field === "status" ? statusFilterIsActive(f.values) : f.values.length > 0,
+                  ).length
+                    ? String(
+                        filters.filter((f) =>
+                          f.field === "status" ? statusFilterIsActive(f.values) : f.values.length > 0,
+                        ).length,
+                      )
                     : ""}
                 </span>
                 <ChevronRight size={14} className="muted" aria-hidden />
@@ -1274,7 +1301,7 @@ function ViewSettings({
             <div className="notion-settings-pad stack" style={{ gap: 8 }}>
               {filters.map((f) => {
                 const FieldIcon = filterFieldIcon(f.field);
-                const active = f.values.length > 0;
+                const active = f.field === "status" ? statusFilterIsActive(f.values) : f.values.length > 0;
                 return (
                   <div key={f.id} className="notion-filter-row">
                     <span className="notion-filter-grip" aria-hidden>
@@ -1366,7 +1393,10 @@ function ViewSettings({
               </div>
               <ul className="ptc-type-list notion-filter-values">
                 {editingOpts.map((opt) => {
-                  const checked = editing.values.includes(opt.id);
+                  const checked =
+                    editing.field === "status" && opt.id === STATUS_FILTER_ALL
+                      ? !statusFilterIsActive(editing.values)
+                      : editing.values.includes(opt.id);
                   return (
                     <li key={opt.id}>
                       <button
@@ -1387,11 +1417,19 @@ function ViewSettings({
                   );
                 })}
               </ul>
-              {editing.values.length ? (
+              {editing.values.length && (editing.field !== "status" || statusFilterIsActive(editing.values)) ? (
                 <button
                   type="button"
                   className="notion-filter-add-btn"
-                  onClick={() => onFilters(filters.map((f) => (f.id === editing.id ? { ...f, values: [] } : f)))}
+                  onClick={() =>
+                    onFilters(
+                      filters.map((f) =>
+                        f.id === editing.id
+                          ? { ...f, values: editing.field === "status" ? [STATUS_FILTER_ALL] : [] }
+                          : f,
+                      ),
+                    )
+                  }
                 >
                   {t("view.clear_selection")}
                 </button>
@@ -1404,12 +1442,12 @@ function ViewSettings({
               <label className="notion-settings-field">
                 <span>{t("view.group_by")}</span>
                 <select
-                  value={groupBy === "none" ? "stage" : groupBy}
+                  value={groupBy}
                   onChange={(e) => onGroupBy(e.target.value as ListGroupBy)}
                 >
                   {groupModes.map((m) => (
                     <option key={m} value={m}>
-                      {t(`view.group_${m}`)}
+                      {t(m === "none" ? "view.group_all" : `view.group_${m}`)}
                     </option>
                   ))}
                 </select>
@@ -1433,7 +1471,7 @@ function ViewSettings({
                   >
                     {hiddenGroups.size >= groupKeys.length ? t("view.show_all_groups") : t("view.hide_all_groups")}
                   </button>
-                </div>
+        </div>
                 {groupKeys.map((g) => {
                   const hidden = hiddenGroups.has(g.key);
                   return (
@@ -1833,7 +1871,7 @@ export function TaskTable({
 }
 
 export type ListGroupBy = "stage" | "assignee" | "project" | "sprint" | "none";
-export type GroupMode = "stage" | "assignee" | "project" | "sprint";
+export type GroupMode = "none" | "stage" | "assignee" | "project" | "sprint";
 
 function groupTasksByKey(
   items: Task[],
@@ -1934,6 +1972,9 @@ export function ListView({
   const showSprint = propsVisible?.sprint ?? true;
   const groups = useMemo(() => {
     if (groupBy === "none") return [];
+    // Status buckets always stay visible (Todo / In progress / Completed), even at 0 —
+    // so filters that clear a bucket still leave the empty group in place.
+    const keepEmptyStatusBuckets = groupBy === "stage" && simpleStatusGroups;
     let list =
       groupBy === "assignee"
         ? groupTasksByAssignee(items, t("task.unassigned"))
@@ -1952,12 +1993,12 @@ export function ListView({
                           ? "sprint_board.stage.in_progress"
                           : "sprint_board.stage.completed",
                     ),
-                  !hideEmptyGroups,
+                  true,
                 )
               : STAGES.map((s) => ({ key: s, label: t(`stage.${s}`), items: items.filter((i) => i.stage === s) })).filter(
                   (g) => !hideEmptyGroups || g.items.length,
                 );
-    if (hideEmptyGroups) list = list.filter((g) => g.items.length > 0);
+    if (hideEmptyGroups && !keepEmptyStatusBuckets) list = list.filter((g) => g.items.length > 0);
     if (hiddenGroups?.size) list = list.filter((g) => !hiddenGroups.has(g.key));
     return list;
   }, [groupBy, items, simpleStatusGroups, t, hideEmptyGroups, hiddenGroups]);
@@ -2027,11 +2068,21 @@ export function ListView({
     >
       {groups.map((g) => {
         const expanded = open[g.key] !== false;
+        const statusTone =
+          groupBy === "stage"
+            ? g.key === "todo"
+              ? "todo"
+              : g.key === "in_progress"
+                ? "in_progress"
+                : g.key === "complete" || g.key === "completed" || g.key === "approved"
+                  ? "complete"
+                  : null
+            : null;
         return (
           <section key={g.key} className={`task-db-group${expanded ? " is-open" : ""}`}>
             <button
               type="button"
-              className="task-db-group-toggle"
+              className={`task-db-group-toggle${statusTone ? ` is-status is-${statusTone}` : ""}`}
               aria-expanded={expanded}
               onClick={() => setOpen((s) => ({ ...s, [g.key]: !expanded }))}
             >
@@ -2049,23 +2100,13 @@ export function ListView({
                 showProject={showProject}
                 showSprint={showSprint}
                 propsVisible={propsVisible}
+                canQuickCreate={canQuickCreate}
+                onQuickCreate={onQuickCreate}
               />
             )}
           </section>
         );
       })}
-      {canQuickCreate && onQuickCreate && (
-        <TaskTable
-          items={[]}
-          onStage={onStage}
-          onQuickCreate={onQuickCreate}
-          canQuickCreate
-          assignees={assignees}
-          showProject={showProject}
-          showSprint={showSprint}
-          propsVisible={propsVisible}
-        />
-      )}
     </div>
   );
 }
@@ -2095,9 +2136,9 @@ export function CalendarView({ items }: { items: Task[] }) {
           {tasks.map((task) => (
             <div key={task.id} className="task-row task-row-with-open">
               <button type="button" className="task-row-main" onClick={() => openTask(router, task.key)}>
-                <span className="grow ellipsis">{task.title}</span>
-                <StageChip stage={task.stage} />
-              </button>
+              <span className="grow ellipsis">{task.title}</span>
+              <StageChip stage={task.stage} />
+            </button>
               <button type="button" className="task-hover-open" onClick={() => openTask(router, task.key)}>
                 {t("sprint_board.open")}
               </button>
@@ -2111,9 +2152,9 @@ export function CalendarView({ items }: { items: Task[] }) {
           {undated.map((task) => (
             <div key={task.id} className="task-row task-row-with-open">
               <button type="button" className="task-row-main" onClick={() => openTask(router, task.key)}>
-                <span className="grow ellipsis">{task.title}</span>
-                <StageChip stage={task.stage} />
-              </button>
+              <span className="grow ellipsis">{task.title}</span>
+              <StageChip stage={task.stage} />
+            </button>
               <button type="button" className="task-hover-open" onClick={() => openTask(router, task.key)}>
                 {t("sprint_board.open")}
               </button>
@@ -2347,16 +2388,19 @@ export function TaskViews({
       { field: "assignee" as const, values: assigneeValues },
       {
         field: "status" as const,
-        values: STATUS_BUCKET_VALUES.map((k) => ({
-          id: k,
-          label: t(
-            k === "todo"
-              ? "sprint_board.stage.todo"
-              : k === "in_progress"
-                ? "sprint_board.stage.in_progress"
-                : "sprint_board.stage.completed",
-          ),
-        })),
+        values: [
+          { id: STATUS_FILTER_ALL, label: t("view.filter_all_statuses") },
+          ...STATUS_BUCKET_VALUES.map((k) => ({
+            id: k,
+            label: t(
+              k === "todo"
+                ? "sprint_board.stage.todo"
+                : k === "in_progress"
+                  ? "sprint_board.stage.in_progress"
+                  : "sprint_board.stage.completed",
+            ),
+          })),
+        ],
       },
       {
         field: "relationship" as const,
@@ -2375,7 +2419,13 @@ export function TaskViews({
     return all.filter((o) => activeFilterFields.includes(o.field));
   }, [data?.items, t, activeFilterFields, assignees]);
 
-  const activePropFilters = useMemo(() => propFilters.filter((f) => f.values.length > 0), [propFilters]);
+  const activePropFilters = useMemo(
+    () =>
+      propFilters.filter((f) =>
+        f.field === "status" ? statusFilterIsActive(f.values) : f.values.length > 0,
+      ),
+    [propFilters],
+  );
 
   const visibleItems = useMemo(() => {
     let items = data?.items ?? [];
@@ -2390,7 +2440,9 @@ export function TaskViews({
           return f.values.some((v) => i.assignee_id === v || (i.assignee_name ?? "") === v);
         }
         if (f.field === "status") {
-          return f.values.some((v) => boardBucketFor(i.stage) === v);
+          const buckets = f.values.filter((v) => v !== STATUS_FILTER_ALL);
+          if (!buckets.length) return true;
+          return buckets.some((v) => boardBucketFor(i.stage) === v);
         }
         if (f.field === "relationship") {
           if (!meId) return false;
@@ -2418,6 +2470,7 @@ export function TaskViews({
   const settingsGroupKeys = useMemo(() => {
     const labelStatus = (b: BoardBucket) =>
       t(b === "todo" ? "sprint_board.stage.todo" : b === "in_progress" ? "sprint_board.stage.in_progress" : "sprint_board.stage.completed");
+    if (groupBy === "none") return [];
     if (groupBy === "assignee") {
       const groups = groupTasksByAssignee(visibleItems, t("task.unassigned"));
       if (!groups.some((g) => g.key === "unassigned")) {
@@ -2491,8 +2544,8 @@ export function TaskViews({
                     if (layout !== "board") pickLayout("table");
                   }}
                 >
-                  <Table2 size={14} aria-hidden />
-                  <span>{t(`view.group_${mode}`)}</span>
+                  {mode !== "none" ? <Table2 size={14} aria-hidden /> : null}
+                  <span>{t(mode === "none" ? "view.group_all" : `view.group_${mode}`)}</span>
                 </button>
               ))}
             </div>
@@ -2860,7 +2913,7 @@ export function MilestoneWorkBoard({
                 {(m.task_total > 0 || tasks.length > 0) && (
                   <div className="ms-group-progress">
                     <TaskProgress
-                      done={counts ? (counts.successfully_done ?? m.task_approved) : m.task_approved}
+                      done={counts ? (counts.completed ?? m.task_approved) : m.task_approved}
                       total={tasks.length || m.task_total}
                       counts={counts}
                       compact

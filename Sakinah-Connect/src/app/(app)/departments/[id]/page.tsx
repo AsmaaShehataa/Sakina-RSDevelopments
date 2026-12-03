@@ -44,7 +44,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
   );
 
   useCrumbs([
-    { label: t("departments.title"), href: "/departments" },
+    { label: t("departments.title"), href: "/settings?tab=admin&section=departments" },
     { label: data?.name || t("departments.title") },
   ]);
 
@@ -82,7 +82,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
     try {
       await post(`/departments/${id}/archive`, {}, newKey());
       toast(t("departments.archived"), "success");
-      router.push("/departments");
+      router.push("/settings?tab=admin&section=departments");
     } catch (err) {
       error(err);
     } finally {
@@ -103,7 +103,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
     try {
       await del(`/departments/${id}`);
       toast(t("departments.deleted"), "success");
-      router.push("/departments");
+      router.push("/settings?tab=admin&section=departments");
     } catch (err) {
       error(err);
     } finally {

@@ -11,11 +11,13 @@ function appUrl() {
   return (process.env.APP_URL || "http://localhost:3100").replace(/\/$/, "");
 }
 
-/** When true, forgot-password responses may include the reset URL (local/dev testing; no outbound email). */
+/**
+ * Opt-in only: return reset_url in the forgot-password HTTP response.
+ * Never enable in production — anyone who knows an email could then set that user's password.
+ * Tests may set AUTH_RETURN_RESET_URL=1; local ops should use Super Admin in-app notices or server logs.
+ */
 function exposeResetUrl() {
-  if (process.env.AUTH_RETURN_RESET_URL === "1") return true;
-  if (process.env.AUTH_RETURN_RESET_URL === "0") return false;
-  return process.env.NODE_ENV !== "production";
+  return process.env.AUTH_RETURN_RESET_URL === "1";
 }
 
 export const SESSION_COOKIE = "sb_session";
@@ -144,12 +146,6 @@ export function requireAdmin(actor: Actor) {
   if (actor.role !== "super_admin") throw forbidden("Only the Super Admin can do that.", "admin_only");
 }
 
-/** @deprecated Prefer isProjectAdministrator / review rules in changeStage. */
-export function requireReviewer(actor: Actor) {
-  if (actor.role !== "super_admin")
-    throw forbidden("Only an eligible project administrator can make review decisions.", "owner_only_stage");
-}
-
 /** Change own password. Signs out every other session. */
 export async function changeOwnPassword(actor: Actor, current: string, next: string) {
   return tx(async (c) => {
@@ -230,13 +226,15 @@ export async function resetWithToken(token: string, input: unknown) {
 /**
  * Self-serve forgot password.
  * - Always returns a generic success payload (does not reveal whether the email exists).
- * - If an active member with that email exists, prepares a reset token, notifies Super Admins,
- *   and (outside production, or when AUTH_RETURN_RESET_URL=1) returns reset_url for local testing
- *   because this workspace has no outbound email.
+ * - Never returns reset_url unless AUTH_RETURN_RESET_URL=1 (tests / emergency only).
+ * - If an active member exists, prepares a one-time reset token and notifies other Super Admins
+ *   in-app (they share the link out-of-band — this workspace has no outbound email).
+ * - Server logs the URL when no other Super Admin can be notified (sole-admin recovery).
  */
 export type ForgotPasswordResult = {
   ok: true;
   message: string;
+  /** Only present when AUTH_RETURN_RESET_URL=1 — never rely on this in production clients. */
   reset_url?: string;
   expires_at?: string;
 };
@@ -276,20 +274,27 @@ export async function requestPasswordReset(input: unknown, ip: string): Promise<
         where workspace_id=$1 and role='super_admin' and state='active' and id <> $2`,
       [m.workspace_id, m.id],
     );
-    await notify(c, {
-      workspaceId: m.workspace_id,
-      actorId: m.id,
-      recipients: admins.map((a) => a.id as string),
-      kind: "password_reset_request",
-      title: `${m.display_name} requested a password reset (${m.email})`,
-      payload: {
-        member_id: m.id,
-        member_email: m.email,
-        reset_url: resetUrl,
-        expires_at: expires.toISOString(),
-      },
-      dedupe: `password-reset-req:${m.id}:${expires.toISOString().slice(0, 13)}`,
-    });
+    if (admins.length) {
+      await notify(c, {
+        workspaceId: m.workspace_id,
+        actorId: m.id,
+        recipients: admins.map((a) => a.id as string),
+        kind: "password_reset_request",
+        title: `${m.display_name} requested a password reset (${m.email})`,
+        payload: {
+          member_id: m.id,
+          member_email: m.email,
+          reset_url: resetUrl,
+          expires_at: expires.toISOString(),
+        },
+        dedupe: `password-reset-req:${m.id}:${expires.toISOString().slice(0, 13)}`,
+      });
+    } else {
+      // Sole Super Admin (or no other SA): cannot deliver in-app. Log for ops — never return to browser.
+      console.info(
+        `[auth] password reset prepared for ${m.email} (no other Super Admin to notify). Link (server-only): ${resetUrl}`,
+      );
+    }
 
     await c.query(
       `insert into activity (workspace_id, actor_id, action, entity_type, entity_id, note)
@@ -297,9 +302,7 @@ export async function requestPasswordReset(input: unknown, ip: string): Promise<
       [m.workspace_id, m.id],
     );
 
-    // Expose the link in non-production, when explicitly enabled, or when no other Super Admin
-    // can receive the in-app notice (sole Super Admin recovery without outbound email).
-    if (exposeResetUrl() || admins.length === 0) {
+    if (exposeResetUrl()) {
       return { ...generic, reset_url: resetUrl, expires_at: expires.toISOString() };
     }
     return generic;

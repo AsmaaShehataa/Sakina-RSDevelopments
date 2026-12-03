@@ -28,7 +28,7 @@ export async function rolloverTask(actor: Actor, taskId: string, input: unknown)
       [taskId, actor.workspaceId],
     );
     if (!t) throw notFound("Task");
-    if (t.stage === "successfully_done") throw invalid("Successfully Done tasks stay in their original sprint.");
+    if (t.stage === "completed") throw invalid("Completed tasks stay in their original sprint.");
 
     const destProject = await maybeOne(c, `select * from projects where id=$1 and workspace_id=$2`, [
       data.dest_project_id,
@@ -162,7 +162,7 @@ export async function rolloverMilestone(actor: Actor, milestoneId: string, input
   const data = parse(rolloverSchema, input);
   const tasks = await q(
     pool(),
-    `select id from tasks where milestone_id=$1 and deleted_at is null and stage <> 'successfully_done'`,
+    `select id from tasks where milestone_id=$1 and deleted_at is null and stage <> 'completed'`,
     [milestoneId],
   );
   const results = [];
@@ -193,7 +193,7 @@ export async function closurePreview(actor: Actor, sprintId: string) {
        join projects p on p.id=t.project_id
        left join milestones m on m.id=t.milestone_id
        left join members a on a.id=t.assignee_id
-      where p.sprint_id=$1 and t.deleted_at is null and t.stage <> 'successfully_done'
+      where p.sprint_id=$1 and t.deleted_at is null and t.stage <> 'completed'
       order by t.key`,
     [sprintId],
   );
@@ -342,7 +342,7 @@ export async function closeSprint(actor: Actor, sprintId: string, input: unknown
       c,
       `select count(*)::int as n from tasks t
        join projects p on p.id=t.project_id
-       where p.sprint_id=$1 and t.deleted_at is null and t.stage <> 'successfully_done'`,
+       where p.sprint_id=$1 and t.deleted_at is null and t.stage <> 'completed'`,
       [sprintId],
     );
     if (unfinished.n > 0) throw invalid(`Cannot close: ${unfinished.n} unfinished task(s) remain. Complete or roll them over.`);

@@ -1,5 +1,5 @@
 import { pool } from "./db";
-import { route, publicRoute, raw, sessionCookie, clearCookie } from "./router";
+import { route, publicRoute, adminRoute, raw, sessionCookie, clearCookie } from "./router";
 import {
   activateWithToken,
   changeOwnPassword,
@@ -32,6 +32,7 @@ import * as workspaceWhiteboards from "./services/workspace-whiteboards";
 import * as mySpace from "./services/my-space";
 import * as planner from "./services/planner";
 import * as teamSpace from "./services/team-space";
+import * as sparks from "./services/sparks";
 import { isPreviewable, LIMITS } from "../shared/constants";
 import fs from "node:fs";
 
@@ -426,7 +427,7 @@ route("GET", "/tasks/:id/events", async ({ actor, params }) =>
 route("POST", "/events/:id/cancel", async ({ actor, params }) => projectEvents.cancelEvent(actor, params.id));
 
 // ---- admin dashboard stats
-route("GET", "/admin/dashboard", async ({ actor, query }) => projectEvents.adminDashboard(actor, Object.fromEntries(query.entries())));
+adminRoute("GET", "/admin/dashboard", async ({ actor, query }) => projectEvents.adminDashboard(actor, Object.fromEntries(query.entries())));
 
 // ------------------------------------------------------------------ My Space (personal projects, tasks, notes)
 route("GET", "/personal-projects", async ({ actor, query }) =>
@@ -526,3 +527,11 @@ route("GET", "/team-space/teams", async ({ actor }) => teamSpace.listTeams(actor
 route("POST", "/team-space/teams", async ({ actor, json }) => teamSpace.createTeam(actor, await json()), { idempotent: true });
 route("PATCH", "/team-space/teams/:id", async ({ actor, params, json }) => teamSpace.updateTeam(actor, params.id, await json()));
 route("PUT", "/team-space/teams/:id/members", async ({ actor, params, json }) => teamSpace.setTeamMembers(actor, params.id, await json()));
+
+// ------------------------------------------------------------------ sparks (Team Space ideas)
+route("GET", "/sparks", async ({ actor }) => sparks.listSparks(actor));
+route("POST", "/sparks", async ({ actor, json }) => sparks.createSpark(actor, await json()));
+route("PATCH", "/sparks/:id", async ({ actor, params, json }) => sparks.updateSpark(actor, params.id, await json()));
+route("DELETE", "/sparks/:id", async ({ actor, params }) => sparks.deleteSpark(actor, params.id));
+route("POST", "/sparks/:id/vote", async ({ actor, params }) => sparks.voteSpark(actor, params.id, true));
+route("DELETE", "/sparks/:id/vote", async ({ actor, params }) => sparks.voteSpark(actor, params.id, false));

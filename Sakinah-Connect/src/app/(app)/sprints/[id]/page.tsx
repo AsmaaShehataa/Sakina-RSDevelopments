@@ -172,6 +172,7 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
   const [projectOpen, setProjectOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [quickTaskTitle, setQuickTaskTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -443,6 +444,15 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
             filterFields={["project", "status", "assignee"]}
             assignees={sprintAssignees}
             onRefresh={refresh}
+            canQuickCreate={!!(openSprint && sprintProjects.length)}
+            onQuickCreate={
+              openSprint && sprintProjects.length
+                ? async (title) => {
+                    setQuickTaskTitle(title);
+                    setNewTaskOpen(true);
+                  }
+                : undefined
+            }
             emptyAction={
               openSprint && sprintProjects.length ? (
                 <button type="button" className="btn primary" onClick={() => setNewTaskOpen(true)}>
@@ -459,9 +469,13 @@ export default function SprintDetailPage({ params }: { params: Promise<{ id: str
           />
           <NewTaskModal
             open={newTaskOpen}
-            onClose={() => setNewTaskOpen(false)}
+            onClose={() => {
+              setNewTaskOpen(false);
+              setQuickTaskTitle("");
+            }}
             projectId={sprintProjects.length === 1 ? sprintProjects[0].id : undefined}
             projectOptions={sprintProjects}
+            initialTitle={quickTaskTitle}
             onCreated={() => refresh()}
           />
         </div>

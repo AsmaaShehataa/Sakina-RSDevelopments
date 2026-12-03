@@ -4,15 +4,12 @@ import { tx, one, q, maybeOne, Db } from "../db";
 import type { Actor } from "../auth";
 import { AppError, conflict, forbidden, invalid, notFound, parse } from "../errors";
 import {
-  applyReviewImpact,
+  touchRevision,
   assertAssignable,
   assertWritable,
-  captureSnapshot,
   checkVersion,
   diff,
   engineerIds,
-  evaluateReadiness,
-  invalidateSnapshot,
   lockMilestone,
   lockProject,
   lockTask,
@@ -33,7 +30,7 @@ import {
   taskMoveSchema,
   taskUpdateSchema,
 } from "../../shared/validation";
-import { REVIEWED_STAGES, STAGE_LABELS, TRANSITIONS, type Stage } from "../../shared/constants";
+import { STAGE_LABELS, type Stage } from "../../shared/constants";
 import { listTasks } from "../readmodels";
 import { postCommentTx } from "./comments";
 
@@ -273,10 +270,6 @@ export async function updateTaskTx(c: PoolClient, actor: Actor, id: string, d: R
     }
   }
   const material = MATERIAL_FIELDS.some((k) => k in df.newValues);
-  // Explain-before-saving: reviewed work needs an explicit confirmation of the consequence.
-  if (material && REVIEWED_STAGES.includes(t.stage as Stage) && !confirm_reopen) {
-    throw new AppError(409, "reopen_confirmation_required", `Saving this change returns the task to In Progress and invalidates the current review (${STAGE_LABELS[t.stage as Stage]}).`, { stage: t.stage, fields: Object.keys(df.newValues) });
-  }
   if (df.changed) {
     const dbVals: Record<string, any> = { ...fields };
     if (fields.details !== undefined) dbVals.details = JSON.stringify(fields.details);
@@ -288,7 +281,7 @@ export async function updateTaskTx(c: PoolClient, actor: Actor, id: string, d: R
     t = (await one(c, `update tasks set ${keys.map((k, i) => `${k}=$${i + 2}`).join(",")}, version=version+1, updated_at=now() where id=$1 returning *, ${t.project_archived} as project_archived`, [id, ...Object.values(dbVals)])) as TaskRow;
     await logActivity(c, actor, { action: "task.updated", entityType: "task", entityId: id, projectId: t.project_id, milestoneId: t.milestone_id, taskId: id, oldValues: df.oldValues, newValues: df.newValues });
     if (material) {
-      t = await applyReviewImpact(c, actor, t, { material: true, reason: `Task edited (${Object.keys(df.newValues).filter((k) => (MATERIAL_FIELDS as readonly string[]).includes(k)).join(", ")})`, confirm: confirm_reopen });
+      t = await touchRevision(c, actor, t, { material: true, reason: `Task edited (${Object.keys(df.newValues).filter((k) => (MATERIAL_FIELDS as readonly string[]).includes(k)).join(", ")})`, confirm: confirm_reopen });
     }
     if ("assignee_id" in df.newValues && fields.assignee_id) {
       await notify(c, { workspaceId: actor.workspaceId, actorId: actor.id, recipients: [fields.assignee_id], kind: "assigned", taskId: id, title: `${t.key} was assigned to you: ${t.title}`, dedupe: `assigned:${id}:${fields.assignee_id}:${t.version}` });
@@ -331,15 +324,12 @@ export async function moveTaskTx(c: PoolClient, actor: Actor, id: string, d: Ret
   if (t.milestone_id === d.milestone_id) return t;
   const target = await lockMilestone(c, actor, d.milestone_id);
   const sameProject = target.project_id === t.project_id;
-  const reviewed = REVIEWED_STAGES.includes(t.stage as Stage);
-  if (!sameProject && reviewed && !d.confirm_reopen)
-    throw new AppError(409, "reopen_confirmation_required", "Moving this task to another project changes its review context. It will return to In Progress and the current review will be invalidated.", { stage: t.stage });
   const pos = await nextPosition(c, "tasks", "milestone_id", target.id);
   const oldMilestone = t.milestone_id;
   const oldProject = t.project_id;
   t = (await one(c, `update tasks set milestone_id=$2, project_id=$3, position=$4, version=version+1, updated_at=now() where id=$1 returning *, ${t.project_archived} as project_archived`, [id, target.id, target.project_id, pos])) as TaskRow;
   if (!sameProject) {
-    t = await applyReviewImpact(c, actor, t, { integrity: true, reason: "Moved to another project", confirm: d.confirm_reopen });
+    t = await touchRevision(c, actor, t, { integrity: true, reason: "Moved to another project", confirm: d.confirm_reopen });
   }
   if (oldMilestone) await recomputeMilestone(c, actor.workspaceId, oldMilestone);
   await recomputeMilestone(c, actor.workspaceId, target.id);
@@ -361,7 +351,6 @@ export async function deleteTaskTx(c: PoolClient, actor: Actor, id: string, conf
   const batch = crypto.randomUUID();
   await c.query(`update subtasks set deleted_at=now(), deleted_by=$2, delete_batch=$3 where task_id=$1 and deleted_at is null`, [id, actor.id, batch]);
   await c.query(`update tasks set deleted_at=now(), deleted_by=$2, delete_batch=$3, version=version+1 where id=$1`, [id, actor.id, batch]);
-  await invalidateSnapshot(c, id, "Task deleted");
   if (t.milestone_id) await recomputeMilestone(c, actor.workspaceId, t.milestone_id);
   await logActivity(c, actor, { action: "task.deleted", entityType: "task", entityId: id, projectId: t.project_id, milestoneId: t.milestone_id, taskId: id, oldValues: { key: t.key, title: t.title, stage: t.stage } });
 }
@@ -478,82 +467,51 @@ export async function changeStage(actor: Actor, id: string, input: unknown) {
     const from = t.stage as Stage;
     const to = d.to;
     if (from === to) throw invalid(`The task is already ${STAGE_LABELS[to]}.`, undefined, "no_change");
-    // Prefer explicit workflow edges; fall back to simplified board moves (Todo / In progress / Completed).
-    let rule = TRANSITIONS[from]?.[to];
-    if (!rule && (to === "todo" || to === "in_progress" || to === "successfully_done")) {
-      rule = { adminOnly: false, reopen: from === "successfully_done" };
-    }
-    if (!rule) throw invalid(`${STAGE_LABELS[from]} cannot move directly to ${STAGE_LABELS[to]}.`, { from, to }, "invalid_transition");
 
-    const isAdmin = standalone
+    // Status moves are free between To Do ⇄ In Progress ⇄ Completed.
+    // Who may move: Super Admin / project (or sprint) administrator, the assignee or a co-assignee,
+    // a collaborator, or any member of the project / sprint when nobody is assigned yet.
+    const isAdmin = actor.role === "super_admin" || (standalone
       ? await isSprintAdmin(c, actor, t.sprint_id!)
-      : await isProjectAdministrator(c, actor, t.project_id!);
+      : await isProjectAdministrator(c, actor, t.project_id!));
     const isPrimaryAssignee = t.assignee_id === actor.id;
     const coAssignee = !isPrimaryAssignee
       ? await maybeOne(c, `select 1 as ok from task_assignees where task_id=$1 and member_id=$2 limit 1`, [id, actor.id])
       : null;
-    const isAssignee = isPrimaryAssignee || !!coAssignee;
-    // Collaborators help finish work but cannot change status — only an assignee can.
-    if (t.assignee_id) {
-      if (!isAssignee) {
-        throw forbidden("Only the assignee can change the status of this task.", "assignee_only_status");
-      }
-    } else if (!isAdmin) {
-      throw forbidden(
-        standalone
-          ? "Assign someone first, or ask a sprint administrator to change status."
-          : "Assign someone first, or ask a project administrator to change status.",
-        "assignee_required_for_status",
-      );
+    const collaborator = !isPrimaryAssignee && !coAssignee
+      ? await maybeOne(c, `select 1 as ok from task_collaborators where task_id=$1 and member_id=$2 limit 1`, [id, actor.id])
+      : null;
+    const mayMove = isAdmin || isPrimaryAssignee || !!coAssignee || !!collaborator || !t.assignee_id;
+    if (!mayMove) {
+      throw forbidden("Only the assignee, a collaborator or an administrator can change the status of this task.", "assignee_only_status");
     }
 
-    // Completing from the simplified board (todo / in_progress → done) is allowed for assignee.
-    // Review-pipeline completion still blocks self-approval.
-    if (to === "successfully_done") {
-      const fromReview = from === "ready_for_review" || from === "in_review";
-      if (fromReview && isAssignee)
-        throw forbidden("You cannot approve work you performed or were assigned.", "self_approval");
+    if (to === "completed") {
       const unfinished = await one(
         c,
         `select count(*)::int as n from subtasks where task_id=$1 and deleted_at is null and status <> 'done'`,
         [id],
       );
-      if (unfinished.n > 0) throw invalid("Complete or remove unfinished subtasks before marking Successfully Done.");
+      if (unfinished.n > 0) throw invalid("Complete or remove unfinished subtasks before marking Completed.");
       const openChildren = await one(
         c,
-        `select count(*)::int as n from tasks where parent_task_id=$1 and deleted_at is null and stage <> 'successfully_done'`,
+        `select count(*)::int as n from tasks where parent_task_id=$1 and deleted_at is null and stage <> 'completed'`,
         [id],
       );
-      if (openChildren.n > 0) throw invalid("Complete or remove unfinished sub-tasks before marking Successfully Done.");
+      if (openChildren.n > 0) throw invalid("Complete or remove unfinished sub-tasks before marking Completed.");
     }
 
-    // Review-pipeline stages still require an administrator even when the actor is the assignee.
-    if (rule.adminOnly && !isAdmin)
-      throw forbidden(
-        standalone
-          ? `Only a sprint administrator can move work to ${STAGE_LABELS[to]}.`
-          : `Only a project administrator can move work to ${STAGE_LABELS[to]}.`,
-        standalone ? "sprint_admin_only" : "project_admin_only",
-        { to },
-      );
-    if (rule.reopen && !d.note?.trim()) throw invalid("A reopening reason is required.");
-
-    // Mutations only in Current sprints for execution transitions
+    // Completing work is only allowed in Current sprints; starting work during planning is fine.
     const sprint = standalone
       ? await one(c, `select status from sprints where id=$1`, [t.sprint_id])
       : await one(c, `select s.status from projects p join sprints s on s.id=p.sprint_id where p.id=$1`, [t.project_id]);
-    if (sprint.status !== "current" && ["in_progress", "ready_for_review", "in_review", "needs_changes", "successfully_done"].includes(to)) {
-      if (!(from === "todo" && to === "in_progress" && sprint.status === "planning")) {
-        // Allow planning prep assignment but block review completion outside Current
-        if (["ready_for_review", "in_review", "needs_changes", "successfully_done"].includes(to))
-          throw invalid("Review transitions are only allowed in Current sprints.");
-      }
+    if (sprint.status !== "current" && to === "completed") {
+      throw invalid("Tasks can only be completed in Current sprints.");
     }
 
     const project = standalone
       ? null
-      : await one(c, `select id, status, context_revision, sprint_id from projects where id=$1`, [t.project_id]);
-    const contextRevision = project?.context_revision ?? 0;
+      : await one(c, `select id, status from projects where id=$1`, [t.project_id]);
     let sets = "stage=$2";
     const log: Record<string, any> = {};
     const notifyLater: Array<() => Promise<void>> = [];
@@ -562,108 +520,27 @@ export async function changeStage(actor: Actor, id: string, input: unknown) {
       sets += ", work_started_at=coalesce(work_started_at, now())";
     }
 
-    if (to === "ready_for_review") {
-      const r = await evaluateReadiness(c, t);
-      if (!r.ready) throw new AppError(422, "not_ready_for_review", "This task is not ready for review yet.", { issues: r.issues });
-      const snap = await captureSnapshot(c, actor, t, contextRevision);
-      // Re-submit after Needs Changes: clear prior return marker and start a fresh ready cycle.
-      sets += ", ready_at=now(), ready_by=$3, returned_at=null";
-      log.snapshot_seq = snap.seq;
-      if (from === "needs_changes") log.resubmitted_after_changes = true;
-      const recipients = standalone
-        ? (await q(c, `select member_id from sprint_admins where sprint_id=$1`, [t.sprint_id])).map((o) => o.member_id as string)
-        : (await q(c, `select member_id from project_members where project_id=$1 and role='owner'`, [t.project_id])).map(
-            (o) => o.member_id as string,
-          );
-      notifyLater.push(async () =>
-        notify(c, {
-          workspaceId: t.workspace_id,
-          actorId: actor.id,
-          recipients,
-          kind: "ready_for_review",
-          taskId: id,
-          title: `${t.key} is ready for review: ${t.title}`,
-          dedupe: `ready:${id}:${snap.seq}`,
-        }),
-      );
-    } else if (to === "successfully_done") {
-      // Simplified board / checklist complete (To-do or In Progress → Done) skips the review snapshot.
-      const boardComplete = from === "todo" || from === "in_progress";
-      if (boardComplete) {
-        sets += ", approved_at=now(), approved_by=$3, reviewer_id=$3";
-        notifyLater.push(async () =>
-          notify(c, {
-            workspaceId: t.workspace_id,
-            actorId: actor.id,
-            recipients: await taskEngineers(c, t as any),
-            kind: "successfully_done",
-            taskId: id,
-            title: `${t.key} was marked Successfully Done`,
-            dedupe: `done:${id}:board:${t.version}`,
-          }),
-        );
-      } else {
-        const snap = await maybeOne(c, `select * from review_snapshots where task_id=$1 and valid and decision is null order by seq desc limit 1`, [id]);
-        if (!snap || snap.content_revision !== t.content_revision || snap.review_version !== t.review_version)
-          throw conflict("The work changed after it was submitted. Review the latest version before approving.", "stale_review");
-        if (d.expected_review_version !== undefined && d.expected_review_version !== t.review_version)
-          throw conflict("The work changed while you were reviewing it. Reload and review the latest version.", "stale_review");
-        const r = await evaluateReadiness(c, t);
-        if (!r.ready) throw new AppError(409, "stale_review", "The task no longer meets the review requirements.", { issues: r.issues });
-        sets += ", approved_at=now(), approved_by=$3, reviewer_id=$3";
-        await c.query(`update review_snapshots set decision='approved', decided_by=$2, decided_at=now() where id=$1`, [snap.id, actor.id]);
-        log.snapshot_seq = snap.seq;
-        notifyLater.push(async () =>
-          notify(c, {
-            workspaceId: t.workspace_id,
-            actorId: actor.id,
-            recipients: await taskEngineers(c, t as any),
-            kind: "successfully_done",
-            taskId: id,
-            title: `${t.key} was marked Successfully Done`,
-            dedupe: `done:${id}:${snap.seq}`,
-          }),
-        );
-      }
-    } else if (to === "needs_changes") {
-      if (from === "successfully_done") {
-        await invalidateSnapshot(c, id, "Administrator reopened completed work");
-        sets += ", approved_at=null, approved_by=null, reviewer_id=null";
-      } else {
-        await c.query(
-          `update review_snapshots set decision='needs_changes', decided_by=$2, decided_at=now()
-            where id=(select id from review_snapshots where task_id=$1 and valid and decision is null order by seq desc limit 1)`,
-          [id, actor.id],
-        );
-      }
-      sets += ", returned_at=now()";
-      const seqRow = await maybeOne(c, `select coalesce(max(seq),0) as s from review_snapshots where task_id=$1`, [id]);
+    if (to === "completed") {
+      // approved_at / approved_by now simply record when and by whom the task was completed.
+      sets += ", approved_at=now(), approved_by=$3";
       notifyLater.push(async () =>
         notify(c, {
           workspaceId: t.workspace_id,
           actorId: actor.id,
           recipients: await taskEngineers(c, t as any),
-          kind: "needs_changes",
+          kind: "completed",
           taskId: id,
-          title: `${t.key} needs changes`,
-          dedupe: `returned:${id}:${seqRow?.s}:${t.version}`,
+          title: `${t.key} was marked Completed`,
+          dedupe: `done:${id}:board:${t.version}`,
         }),
       );
-    } else if (to === "in_progress") {
-      if (from === "ready_for_review" || from === "in_review") {
-        await invalidateSnapshot(c, id, "Returned to In Progress");
-        sets += ", ready_at=null, ready_by=null, reviewer_id=null";
-      }
-      if (from === "successfully_done") {
-        await invalidateSnapshot(c, id, d.note || "Reopened");
-        sets += ", approved_at=null, approved_by=null, reviewer_id=null";
-      }
-      if (project?.status === "planned") {
-        await c.query(`update projects set status='active', version=version+1 where id=$1`, [project.id]);
-        log.project_activated = true;
-      }
-    } else if (to === "in_review") {
-      sets += ", reviewer_id=$3";
+    } else if (from === "completed") {
+      // Reopened: clear the completion marker.
+      sets += ", approved_at=null, approved_by=null";
+    }
+    if (to === "in_progress" && project?.status === "planned") {
+      await c.query(`update projects set status='active', version=version+1 where id=$1`, [project.id]);
+      log.project_activated = true;
     }
 
     const row = (await one(
@@ -687,7 +564,7 @@ export async function changeStage(actor: Actor, id: string, input: unknown) {
       newValues: { stage: to, ...log },
     });
     for (const n of notifyLater) await n();
-    if (d.note && (to === "needs_changes" || to === "successfully_done" || to === "in_review" || rule.reopen)) {
+    if (d.note?.trim()) {
       await postCommentTx(c, actor, { ...t, ...row, project_archived: false } as TaskRow, { body: d.note });
     }
     return row;
@@ -806,7 +683,7 @@ export async function taskBrief(db: Db, actor: Actor, id: string) {
   lines.push(`# ${t.key}: ${t.title}`);
   lines.push(`Project: ${t.project_name ?? "Standalone"}  |  Milestone: ${t.milestone_title ?? "—"}  |  Stage: ${STAGE_LABELS[t.stage as Stage]}  |  Priority: ${t.priority}`);
   lines.push(`Assignee: ${t.assignee_name ?? "Unassigned"}  |  Due: ${t.due_date ?? "No due date"}`);
-  lines.push(`Revision: content r${t.content_revision} / review v${t.review_version}`);
+  lines.push(`Revision: r${t.content_revision}`);
   lines.push("", "## Outcome", t.expected_result || "(not set)");
   if (t.description) lines.push("", "## Description", t.description);
   lines.push("", "## Acceptance criteria");

@@ -1,11 +1,8 @@
 import { tx, one, q, maybeOne } from "../db";
 import type { Actor } from "../auth";
 import { invalid, notFound, parse } from "../errors";
-import { applyReviewImpact, assertAssignable, assertWritable, checkVersion, diff, lockTask, logActivity, nextPosition, type TaskRow } from "../core";
+import { touchRevision, assertAssignable, assertWritable, checkVersion, diff, lockTask, logActivity, nextPosition, type TaskRow } from "../core";
 import { reorderSchema, subtaskCreateSchema, subtaskUpdateSchema } from "../../shared/validation";
-import { REVIEWED_STAGES } from "../../shared/constants";
-
-const isReviewed = (t: TaskRow) => REVIEWED_STAGES.includes(t.stage as any);
 
 export async function createSubtask(actor: Actor, taskId: string, input: unknown) {
   const d = parse(subtaskCreateSchema, input);
@@ -16,8 +13,7 @@ export async function createSubtask(actor: Actor, taskId: string, input: unknown
     await assertAssignable(c, actor.workspaceId, assignee, { projectId: t.project_id ?? undefined });
     const pos = await nextPosition(c, "subtasks", "task_id", taskId);
     const status = d.status ?? "incomplete";
-    // Adding a Subtask to reviewed work is a material change to what was reviewed.
-    if (isReviewed(t)) t = await applyReviewImpact(c, actor, t, { material: true, reason: "Subtask added", confirm: d.confirm_reopen });
+    t = await touchRevision(c, actor, t, { material: true, reason: "Subtask added" });
     const s = await one(
       c,
       `insert into subtasks (workspace_id, task_id, title, assignee_id, status, position, completed_at, completed_by) values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
@@ -49,11 +45,8 @@ export async function updateSubtask(actor: Actor, subtaskId: string, input: unkn
       if (s0.status === "done") material = true;
       else integrity = true;
     }
-    if (fields.title !== undefined && fields.title !== s0.title && isReviewed(t)) material = true;
-    if (isReviewed(t) && (material || integrity)) {
-      t = await applyReviewImpact(c, actor, t, { material, integrity: !material, reason: material ? "Subtask reopened or changed" : "Subtask status changed", confirm: confirm_reopen });
-    } else if (material || integrity) {
-      t = await applyReviewImpact(c, actor, t, { material, integrity: !material, reason: "Subtask changed" });
+    if (material || integrity) {
+      t = await touchRevision(c, actor, t, { material, integrity: !material, reason: "Subtask changed" });
     }
 
     const sets: string[] = [];
@@ -81,7 +74,7 @@ export async function deleteSubtask(actor: Actor, subtaskId: string, confirmReop
     if (!s) throw notFound("Subtask");
     let t = await lockTask(c, actor, s.task_id);
     assertWritable(t);
-    if (isReviewed(t)) t = await applyReviewImpact(c, actor, t, { material: true, reason: "Subtask removed", confirm: confirmReopen });
+    t = await touchRevision(c, actor, t, { material: true, reason: "Subtask removed" });
     await c.query(`update subtasks set deleted_at=now(), deleted_by=$2, version=version+1 where id=$1`, [subtaskId, actor.id]);
     await logActivity(c, actor, { action: "subtask.deleted", entityType: "subtask", entityId: subtaskId, projectId: t.project_id, milestoneId: t.milestone_id, taskId: t.id, oldValues: { title: s.title, status: s.status } });
     return { ok: true };

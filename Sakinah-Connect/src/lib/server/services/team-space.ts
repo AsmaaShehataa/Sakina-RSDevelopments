@@ -1,5 +1,5 @@
 // Team Space — a team-level view of one sprint: header, KPIs, workload, board,
-// review queue, blockers/overdue and activity. Read access reuses the existing
+// blockers/overdue and activity. Read access reuses the existing
 // task visibility rules (R.listTasks), so every number is computed only from tasks
 // the signed-in person may already see. Stage changes are NOT handled here: the UI
 // calls the existing POST /tasks/:id/stage (tasks.changeStage) and its transition rules.
@@ -7,19 +7,17 @@ import { z } from "zod";
 import { maybeOne, one, pool, q, tx } from "../db";
 import type { Actor } from "../auth";
 import { forbidden, invalid, notFound, parse } from "../errors";
-import { isDepartmentAdmin, isSupervisingAdmin, loadAuthz, requireSprintMember, visibleSprintsSql } from "../authz";
+import { isDepartmentAdmin, isSupervisingAdmin, requireSprintMember, visibleSprintsSql } from "../authz";
 import { logActivity } from "../core";
 import { isSuperAdmin } from "../../shared/roles";
 import { STAGES, type Stage } from "../../shared/constants";
 import * as R from "../readmodels";
 
 export const TEAM_SPACE_DEFAULT_CAPACITY = 6;
-/** A task waiting in Ready for Review / In Review longer than this is flagged as stuck. */
-export const STUCK_REVIEW_HOURS = 48;
 /** Unassigned open tasks are flagged when the sprint ends within this many days. */
 export const UNASSIGNED_WARN_DAYS = 5;
 
-const OPEN_STAGES: Stage[] = ["todo", "in_progress", "ready_for_review", "in_review", "needs_changes"];
+const OPEN_STAGES: Stage[] = ["todo", "in_progress"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ------------------------------------------------------------------ date helpers (Africa/Cairo by default)
@@ -92,15 +90,21 @@ async function visibleTeamRows(actor: Actor) {
 // ------------------------------------------------------------------ overview
 export type TeamSpaceQuery = { sprint_id?: string; scope?: string };
 
+/** Old activity rows (immutable) may name a retired stage: show them as the stage they became. */
+function legacyStage(v: string | null): Stage | null {
+  if (!v) return null;
+  if ((STAGES as readonly string[]).includes(v)) return v as Stage;
+  if (v === "successfully_done" || v === "approved") return "completed";
+  return "in_progress"; // ready_for_review · in_review · needs_changes
+}
+
 function cardDto(t: any, tz: string, todayYmd: string) {
-  const readyHours = t.ready_at ? Math.max(0, Math.floor((Date.now() - new Date(t.ready_at).getTime()) / 3_600_000)) : null;
   return {
     id: t.id,
     key: t.key,
     title: t.title,
     stage: t.stage as Stage,
     version: t.version,
-    review_version: t.review_version,
     priority: t.priority,
     project_id: t.project_id,
     project_name: t.project_name ?? null,
@@ -111,8 +115,6 @@ function cardDto(t: any, tz: string, todayYmd: string) {
     days_late: t.overdue && t.due_date ? daysBetween(t.due_date, todayYmd) : 0,
     has_blocker: !!t.has_blocker,
     comment_count: Number(t.comment_count ?? 0),
-    ready_at: t.ready_at ?? null,
-    waiting_hours: readyHours,
     approved_at: t.approved_at ?? null,
     approved_on: dateInTz(t.approved_at, tz),
   };
@@ -166,7 +168,7 @@ export async function getOverview(actor: Actor, qy: TeamSpaceQuery = {}) {
   }
 
   if (!sprintRow) {
-    return { ...base, sprint: null, kpis: emptyKpis(), members: [], board: STAGES.map((s) => ({ stage: s, count: 0, items: [] as Card[] })), review_queue: [], attention: [], activity: [], filters: emptyFilters() };
+    return { ...base, sprint: null, kpis: emptyKpis(), members: [], board: STAGES.map((s) => ({ stage: s, count: 0, items: [] as Card[] })), attention: [], activity: [], filters: emptyFilters() };
   }
 
   const sprintId: string = sprintRow.id;
@@ -191,7 +193,7 @@ export async function getOverview(actor: Actor, qy: TeamSpaceQuery = {}) {
   const cards: Card[] = listed.items.filter(inScope).map((t: any) => cardDto(t, tz, today));
 
   // ---- header
-  const approved = cards.filter((c) => c.stage === "successfully_done").length;
+  const approved = cards.filter((c) => c.stage === "completed").length;
   const stageCounts = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<Stage, number>;
   for (const c of cards) stageCounts[c.stage]++;
   const projectNames = new Map<string, string>();
@@ -244,7 +246,6 @@ export async function getOverview(actor: Actor, qy: TeamSpaceQuery = {}) {
     const capacity =
       scope.kind === "team" ? (teamCaps.get(m.id) ?? teamDefaultCap) : (capByMember.get(m.id) ?? TEAM_SPACE_DEFAULT_CAPACITY);
     const overdue = mine.filter((c) => c.overdue).length;
-    const reviewing = cards.filter((c) => c.stage === "ready_for_review" || c.stage === "in_review").length;
     const load = open > capacity ? "over" : open <= Math.floor(capacity / 3) ? "light" : "balanced";
     return {
       id: m.id,
@@ -258,51 +259,34 @@ export async function getOverview(actor: Actor, qy: TeamSpaceQuery = {}) {
       blocked: mine.filter((c) => c.has_blocker).length,
       over_capacity: open > capacity,
       load,
-      to_review: m.role === "super_admin" ? reviewing : 0,
     };
   });
 
   // ---- KPIs
-  const ready = cards.filter((c) => c.stage === "ready_for_review");
-  const inReview = cards.filter((c) => c.stage === "in_review");
   const ws = weekStart(today);
   const lastWs = addDays(ws, -7);
-  const approvedThisWeek = cards.filter((c) => c.stage === "successfully_done" && c.approved_on && c.approved_on >= ws).length;
-  const approvedLastWeek = cards.filter((c) => c.stage === "successfully_done" && c.approved_on && c.approved_on >= lastWs && c.approved_on < ws).length;
-  const oldestReadyHours = ready.reduce<number | null>((a, c) => (c.waiting_hours == null ? a : a == null ? c.waiting_hours : Math.max(a, c.waiting_hours)), null);
+  const completedThisWeek = cards.filter((c) => c.stage === "completed" && c.approved_on && c.approved_on >= ws).length;
+  const completedLastWeek = cards.filter((c) => c.stage === "completed" && c.approved_on && c.approved_on >= lastWs && c.approved_on < ws).length;
   const overdueCards = cards.filter((c) => c.overdue);
   const overdueByMember = new Map<string, number>();
   for (const c of overdueCards) if (c.assignee_id) overdueByMember.set(c.assignee_id, (overdueByMember.get(c.assignee_id) ?? 0) + 1);
   const topOverdue = [...overdueByMember.entries()].sort((a, b) => b[1] - a[1])[0];
   const kpis = {
-    ready_for_review: ready.length,
-    oldest_ready_hours: oldestReadyHours,
-    in_review: inReview.length,
-    needs_changes: cards.filter((c) => c.stage === "needs_changes").length,
+    todo: stageCounts.todo,
+    in_progress: stageCounts.in_progress,
     overdue: overdueCards.length,
     overdue_top_member: topOverdue ? { id: topOverdue[0], name: members.find((m) => m.id === topOverdue[0])?.display_name ?? cards.find((c) => c.assignee_id === topOverdue[0])?.assignee_name ?? "", count: topOverdue[1] } : null,
-    approved_this_week: approvedThisWeek,
-    approved_last_week: approvedLastWeek,
+    completed_this_week: completedThisWeek,
+    completed_last_week: completedLastWeek,
     week_starts_on: ws,
   };
 
   // ---- board
   const board = STAGES.map((s) => {
     const items = cards.filter((c) => c.stage === s);
-    if (s === "successfully_done") items.sort((a, b) => String(b.approved_at ?? "").localeCompare(String(a.approved_at ?? "")));
+    if (s === "completed") items.sort((a, b) => String(b.approved_at ?? "").localeCompare(String(a.approved_at ?? "")));
     return { stage: s, count: items.length, items };
   });
-
-  // ---- review queue (oldest first) with a hint whether this person may review
-  const authz = await loadAuthz(db, actor);
-  const managingDept = sprintRow.managing_department_id as string | null;
-  const sprintAdminHere = sa || authz.sprintAdminIds.includes(sprintId) || (!!managingDept && authz.departmentAdminIds.includes(managingDept));
-  const review_queue = [...ready, ...inReview]
-    .sort((a, b) => String(a.ready_at ?? "").localeCompare(String(b.ready_at ?? "")))
-    .map((c) => ({
-      ...c,
-      can_review: c.assignee_id !== actor.id && (sprintAdminHere || (!!c.project_id && authz.projectOwnerIds.includes(c.project_id))),
-    }));
 
   // ---- blockers & overdue
   const ids = cards.map((c) => c.id);
@@ -325,12 +309,11 @@ export async function getOverview(actor: Actor, qy: TeamSpaceQuery = {}) {
     seen.add(c.id);
     attention.push({ kind, task: c, ...extra });
   };
-  for (const c of cards) if (c.has_blocker && c.stage !== "successfully_done") {
+  for (const c of cards) if (c.has_blocker && c.stage !== "completed") {
     const b = blockerByTask.get(c.id);
     push(c, "blocked", { reason: b?.reason ?? null, accountable_name: b?.accountable_name ?? null, since: b?.created_at ?? null });
   }
   for (const c of [...overdueCards].sort((a, b) => b.days_late - a.days_late)) push(c, "overdue");
-  for (const c of [...ready, ...inReview]) if ((c.waiting_hours ?? 0) >= STUCK_REVIEW_HOURS) push(c, "stuck_review");
   if (daysLeft != null && daysLeft <= UNASSIGNED_WARN_DAYS) {
     for (const c of cards) if (!c.assignee_id && OPEN_STAGES.includes(c.stage)) push(c, "unassigned", { days_left: Math.max(daysLeft, 0) });
   }
@@ -365,7 +348,7 @@ export async function getOverview(actor: Actor, qy: TeamSpaceQuery = {}) {
       actor_name: a.actor_name ?? null,
       task_key: a.task_key ?? null,
       task_title: a.task_title ?? null,
-      to_stage: (a.new_values && (a.new_values as any).stage) || null,
+      to_stage: legacyStage((a.new_values && (a.new_values as any).stage) || null),
       created_at: a.created_at,
       day: dateInTz(a.created_at, tz),
     })),
@@ -407,25 +390,22 @@ export async function getOverview(actor: Actor, qy: TeamSpaceQuery = {}) {
     kpis,
     members,
     board,
-    review_queue,
     attention,
     activity,
     filters: {
       all: cards.length,
       mine: cards.filter((c) => c.assignee_id === actor.id).length,
       overdue: overdueCards.length,
-      waiting_review: ready.length + inReview.length,
-      needs_changes: kpis.needs_changes,
       unassigned: cards.filter((c) => !c.assignee_id).length,
     },
   };
 }
 
 function emptyKpis() {
-  return { ready_for_review: 0, oldest_ready_hours: null, in_review: 0, needs_changes: 0, overdue: 0, overdue_top_member: null, approved_this_week: 0, approved_last_week: 0, week_starts_on: null };
+  return { todo: 0, in_progress: 0, overdue: 0, overdue_top_member: null, completed_this_week: 0, completed_last_week: 0, week_starts_on: null };
 }
 function emptyFilters() {
-  return { all: 0, mine: 0, overdue: 0, waiting_review: 0, needs_changes: 0, unassigned: 0 };
+  return { all: 0, mine: 0, overdue: 0, unassigned: 0 };
 }
 
 // ------------------------------------------------------------------ teams (ready for people later)

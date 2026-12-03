@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { TRANSITIONS, PRIORITIES, STAGES, SPRINT_STATUSES } from "@/lib/shared/constants";
+import { PRIORITIES, STAGES, SPRINT_STATUSES } from "@/lib/shared/constants";
 import { isAdminRole, isSuperAdmin, canManageWorkspace } from "@/lib/shared/roles";
 import { pool, one, tx } from "@/lib/server/db";
 import { createProject, createMilestone } from "@/lib/server/services/projects";
@@ -8,11 +8,11 @@ import { createDepartment, setDepartmentAdmin } from "@/lib/server/services/depa
 import { createTask, changeStage } from "@/lib/server/services/tasks";
 import { addProjectMember } from "@/lib/server/authz";
 import { listProjects, listTasks } from "@/lib/server/readmodels";
-import { fixture, rejects, world, makeReady } from "./helpers";
+import { fixture, rejects, world, makeStarted } from "./helpers";
 
 describe("hierarchy constants", () => {
-  it("uses successfully_done and numeric priorities", () => {
-    expect(STAGES).toContain("successfully_done");
+  it("uses completed and numeric priorities", () => {
+    expect(STAGES).toContain("completed");
     expect(STAGES).not.toContain("approved");
     expect(PRIORITIES).toEqual([5, 3, 1]);
     expect(SPRINT_STATUSES).toEqual(["planning", "current", "closed"]);
@@ -26,10 +26,8 @@ describe("hierarchy constants", () => {
     expect(canManageWorkspace("super_admin")).toBe(true);
   });
 
-  it("encodes adminOnly transitions for review destinations", () => {
-    expect(TRANSITIONS.in_review?.successfully_done?.adminOnly).toBe(true);
-    expect(TRANSITIONS.todo?.in_progress?.adminOnly).toBe(false);
-    expect(TRANSITIONS.successfully_done?.in_progress?.reopen).toBe(true);
+  it("has exactly three task stages", () => {
+    expect([...STAGES]).toEqual(["todo", "in_progress", "completed"]);
   });
 });
 
@@ -87,26 +85,11 @@ describe("membership isolation", () => {
     expect(tasksA.total).toBe(0);
   });
 
-  it("blocks self-approval and closed sprint mutations", async () => {
+  it("blocks closed sprint mutations and completing work outside a Current sprint", async () => {
     const fx = await fixture();
     const w = await world(fx);
-    const t = await makeReady(fx, w);
-    await changeStage(fx.owner, t.id, { to: "in_review", expected_version: t.version });
-    const inReview = await one(pool(), `select * from tasks where id=$1`, [t.id]);
-    const self = await rejects(
-      changeStage(fx.engineer, inReview.id, {
-        to: "successfully_done",
-        expected_version: inReview.version,
-        expected_review_version: inReview.review_version,
-      }),
-    );
-    expect(self.code).toBe("self_approval");
-
-    await changeStage(fx.owner, inReview.id, {
-      to: "successfully_done",
-      expected_version: inReview.version,
-      expected_review_version: inReview.review_version,
-    });
+    const t = await makeStarted(fx, w);
+    await changeStage(fx.owner, t.id, { to: "completed", expected_version: t.version });
 
     await pool().query(`update sprints set status='closed', closed_at=now() where id=$1`, [w.sprint.id]);
     const closed = await rejects(

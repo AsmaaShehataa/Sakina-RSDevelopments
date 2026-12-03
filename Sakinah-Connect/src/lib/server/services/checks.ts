@@ -2,7 +2,7 @@ import { tx, one, maybeOne, pool } from "../db";
 import type { Actor } from "../auth";
 import { conflict, invalid, notFound, parse } from "../errors";
 import {
-  applyReviewImpact,
+  touchRevision,
   assertWritable,
   checkVersion,
   logActivity,
@@ -21,7 +21,6 @@ import {
   linkCreateSchema,
   probeLinkSchema,
 } from "../../shared/validation";
-import { REVIEWED_STAGES } from "../../shared/constants";
 
 // ------------------------------------------------------------------ acceptance conditions
 export async function addCheck(actor: Actor, taskId: string, input: unknown) {
@@ -29,7 +28,7 @@ export async function addCheck(actor: Actor, taskId: string, input: unknown) {
   return tx(async (c) => {
     let t = await lockTask(c, actor, taskId);
     assertWritable(t);
-    t = await applyReviewImpact(c, actor, t, { material: true, reason: "Acceptance condition added", confirm: d.confirm_reopen });
+    t = await touchRevision(c, actor, t, { material: true, reason: "Acceptance condition added", confirm: d.confirm_reopen });
     const pos = await nextPosition(c, "checks", "task_id", taskId);
     const row = await one(c, `insert into checks (workspace_id, task_id, condition, position, required) values ($1,$2,$3,$4,$5) returning *`, [actor.workspaceId, taskId, d.condition, pos, d.required ?? true]);
     await logActivity(c, actor, { action: "check.created", entityType: "check", entityId: row.id, projectId: t.project_id, milestoneId: t.milestone_id, taskId, newValues: { condition: d.condition } });
@@ -46,8 +45,8 @@ export async function updateCheck(actor: Actor, checkId: string, input: unknown)
     assertWritable(t);
     checkVersion(ch.version, d.expected_version, "acceptance condition");
     const textChanged = d.condition !== undefined && d.condition !== ch.condition;
-    if (textChanged) t = await applyReviewImpact(c, actor, t, { material: true, reason: "Acceptance condition changed", confirm: d.confirm_reopen });
-    else if (d.required !== undefined && d.required !== ch.required) t = await applyReviewImpact(c, actor, t, { integrity: true, reason: "Acceptance requirement changed", confirm: d.confirm_reopen });
+    if (textChanged) t = await touchRevision(c, actor, t, { material: true, reason: "Acceptance condition changed", confirm: d.confirm_reopen });
+    else if (d.required !== undefined && d.required !== ch.required) t = await touchRevision(c, actor, t, { integrity: true, reason: "Acceptance requirement changed", confirm: d.confirm_reopen });
     const row = await one(
       c,
       `update checks set condition=coalesce($2, condition), required=coalesce($3, required),
@@ -66,7 +65,7 @@ export async function deleteCheck(actor: Actor, checkId: string, confirmReopen?:
     if (!ch) throw notFound("Acceptance condition");
     let t = await lockTask(c, actor, ch.task_id);
     assertWritable(t);
-    t = await applyReviewImpact(c, actor, t, { material: true, reason: "Acceptance condition removed", confirm: confirmReopen });
+    t = await touchRevision(c, actor, t, { material: true, reason: "Acceptance condition removed", confirm: confirmReopen });
     await c.query(`update checks set deleted_at=now(), deleted_by=$2, version=version+1 where id=$1`, [checkId, actor.id]);
     await logActivity(c, actor, { action: "check.deleted", entityType: "check", entityId: checkId, projectId: t.project_id, milestoneId: t.milestone_id, taskId: t.id, oldValues: { condition: ch.condition } });
     return { ok: true };
@@ -87,7 +86,7 @@ export async function recordCheckResult(actor: Actor, checkId: string, input: un
     checkVersion(ch.version, d.expected_version, "test result");
     if (d.status === "not_applicable" && !d.na_reason?.trim())
       throw invalid("Explain why this condition does not apply.", { fields: { na_reason: "A reason is required" } });
-    t = await applyReviewImpact(c, actor, t, { integrity: true, reason: "Test result recorded", confirm: d.confirm_reopen });
+    t = await touchRevision(c, actor, t, { integrity: true, reason: "Test result recorded", confirm: d.confirm_reopen });
     const record = d.status === "not_run";
     const row = await one(
       c,
@@ -118,7 +117,7 @@ export async function verifyExpectedResult(actor: Actor, taskId: string, input: 
     let t = await lockTask(c, actor, taskId);
     assertWritable(t);
     if (t.expected_result.trim().length < 8) throw invalid("Write the expected result first.", { fields: { expected_result: "Required" } });
-    t = await applyReviewImpact(c, actor, t, { integrity: true, reason: "Expected result verified", confirm: input.confirm_reopen });
+    t = await touchRevision(c, actor, t, { integrity: true, reason: "Expected result verified", confirm: input.confirm_reopen });
     let ch = await maybeOne(c, `select * from checks where task_id=$1 and deleted_at is null and condition=$2 limit 1`, [taskId, t.expected_result]);
     if (!ch) {
       const pos = await nextPosition(c, "checks", "task_id", taskId);
@@ -233,8 +232,6 @@ export async function addBlocker(actor: Actor, taskId: string, input: unknown) {
       const m = await maybeOne(c, `select 1 from members where id=$1 and workspace_id=$2 and state <> 'inactive'`, [d.accountable_member_id, actor.workspaceId]);
       if (!m) throw invalid("Choose an active member to be accountable.", { fields: { accountable_member_id: "Unknown member" } });
     }
-    // A substantive blocker on reviewed work reopens it through the material-change rules.
-    if (REVIEWED_STAGES.includes(t.stage as any)) t = await applyReviewImpact(c, actor, t, { material: true, reason: "Blocker added", confirm: d.confirm_reopen });
     const row = await one(c, `insert into blockers (workspace_id, task_id, reason, accountable_member_id, created_by) values ($1,$2,$3,$4,$5) returning *`, [actor.workspaceId, taskId, d.reason, d.accountable_member_id ?? actor.id, actor.id]);
     await logActivity(c, actor, { action: "blocker.added", entityType: "blocker", entityId: row.id, projectId: t.project_id, milestoneId: t.milestone_id, taskId, newValues: { reason: d.reason } });
     return row;

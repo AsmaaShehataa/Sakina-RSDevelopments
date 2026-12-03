@@ -6,6 +6,7 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { AuthCard } from "@/components/auth-card";
 import { ApiError, api } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
+import { homePathForRole } from "@/lib/shared/roles";
 import { Spinner } from "@/components/ui";
 
 export default function LoginPage() {
@@ -29,7 +30,7 @@ export default function LoginPage() {
     try {
       const info = await api<{ me: { role: string } }>("POST", "/auth/login", { email, password });
       const next = params.get("next");
-      const home = info.me.role === "super_admin" || info.me.role === "manager" ? "/admin" : "/today";
+      const home = homePathForRole(info.me.role);
       router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : home);
     } catch (err) {
       const e2 = err as ApiError;

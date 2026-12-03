@@ -57,7 +57,7 @@ function todayIso() {
 }
 
 function isOpenStage(stage: Stage) {
-  return stage !== "successfully_done";
+  return stage !== "completed";
 }
 
 function DashCard({

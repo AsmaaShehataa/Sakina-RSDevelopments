@@ -7,7 +7,6 @@ import {
   assertAssignable,
   checkVersion,
   diff,
-  invalidateSnapshot,
   lockMilestone,
   lockProject,
   logActivity,
@@ -438,22 +437,10 @@ export async function moveMilestone(actor: Actor, id: string, targetProjectId: s
     const m = await lockMilestone(c, actor, id);
     if (m.project_id === targetProjectId) return m;
     const target = await lockProject(c, actor, targetProjectId);
-    const reviewed = await one(c, `select count(*)::int as n from tasks where milestone_id=$1 and deleted_at is null and stage in ('ready_for_review','in_review','successfully_done')`, [id]);
-    if (reviewed.n && !confirm)
-      throw conflict(`Moving this milestone to another project changes the review context of ${reviewed.n} reviewed task(s). They will return to In Progress for a fresh review.`, "reopen_confirmation_required", { reviewed: reviewed.n });
     const oldProject = m.project_id;
     const pos = await nextPosition(c, "milestones", "project_id", targetProjectId);
     await c.query(`update milestones set project_id=$2, position=$3, version=version+1, updated_at=now() where id=$1`, [id, targetProjectId, pos]);
-    const tasks = await q(c, `select id, stage from tasks where milestone_id=$1 and deleted_at is null`, [id]);
-    for (const t of tasks) {
-      const rev = ["ready_for_review", "in_review", "successfully_done"].includes(t.stage);
-      await c.query(
-        `update tasks set project_id=$2, review_version=review_version+1, version=version+1, updated_at=now()
-           ${rev ? ", stage='in_progress', approved_at=null, approved_by=null, ready_at=null" : ""} where id=$1`,
-        [t.id, targetProjectId],
-      );
-      if (rev) await invalidateSnapshot(c, t.id, "Moved to another project");
-    }
+    await c.query(`update tasks set project_id=$2, version=version+1, updated_at=now() where milestone_id=$1 and deleted_at is null`, [id, targetProjectId]);
     await c.query(`update projects set current_milestone_id=null where id=$1 and current_milestone_id=$2`, [oldProject, id]);
     await recomputeMilestone(c, actor.workspaceId, id);
     await recomputeProject(c, actor.workspaceId, oldProject);

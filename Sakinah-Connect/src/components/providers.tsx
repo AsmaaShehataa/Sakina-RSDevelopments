@@ -34,7 +34,7 @@ export type Session = {
     primary_department_id: string | null;
     home_path: string;
   };
-  badges: { reviews_ready: number; reviews_in_review: number; notifications_unread: number };
+  badges: { notifications_unread: number };
 };
 
 type SessionCtx = {

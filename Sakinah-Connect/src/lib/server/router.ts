@@ -1,5 +1,6 @@
 import { pool, mapPgError } from "./db";
 import { actorFromToken, SESSION_COOKIE, type Actor } from "./auth";
+import { requireSuperAdmin } from "./authz";
 import { AppError, unauthenticated } from "./errors";
 
 export type Ctx = {
@@ -35,6 +36,22 @@ export function route(
 }
 export function publicRoute(method: "GET" | "POST", pattern: string, handler: (ctx: PublicCtx) => Promise<Result>) {
   add(method, pattern, handler as any, true, false);
+}
+
+/** `/admin` and anything under `/admin/`. Does not match `/administration`. */
+export function isAdminPath(path: string): boolean {
+  const normalized = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  return normalized === "/admin" || normalized.startsWith("/admin/");
+}
+
+/** Authenticated Super Admin route. Enforcement is the /admin prefix check in dispatch. */
+export function adminRoute(
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+  pattern: string,
+  handler: (ctx: Ctx) => Promise<Result>,
+  opts: { idempotent?: boolean } = {},
+) {
+  add(method, pattern, handler, false, !!opts.idempotent);
 }
 function add(method: string, pattern: string, handler: Route["handler"], isPublic: boolean, idempotent: boolean) {
   const keys: string[] = [];
@@ -138,6 +155,10 @@ export async function dispatch(req: Request, segments: string[]): Promise<Respon
     const token = cookieValue(req, SESSION_COOKIE);
     const actor = await actorFromToken(pool(), token);
     if (!matched.route.public && !actor) throw unauthenticated();
+    if (isAdminPath(path)) {
+      if (!actor) throw unauthenticated();
+      requireSuperAdmin(actor);
+    }
     const url = new URL(req.url);
     let cached: any;
     const ctx: PublicCtx = {

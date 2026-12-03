@@ -86,13 +86,6 @@ export function useOpenTask() {
 
 type TabId = "overview" | "notes" | "comments" | "files" | "whiteboard" | "meetings" | "activity";
 
-function friendlyReadyIssue(t: (k: string, vars?: Record<string, string | number>) => string, issue: { code: string; message: string }) {
-  const key = `task.ready_issue.${issue.code}`;
-  const mapped = t(key);
-  if (mapped && mapped !== key) return mapped;
-  return issue.message.replace(/^"|"$/g, "");
-}
-
 export function TaskPanelHost() {
   const sp = useSearchParams();
   const taskKey = sp.get("task");
@@ -116,13 +109,11 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
     : null;
   const [tab, setTab] = useState<TabId>(focusComment ? "comments" : tabFromUrl ?? "overview");
   const [stageBusy, setStageBusy] = useState(false);
-  const [readyGaps, setReadyGaps] = useState<{ code: string; message: string }[] | null>(null);
   const { data, error: loadErr, loading, refresh } = useApi<{
     task: any;
     checks: any[];
     links: any[];
     blockers: any[];
-    readiness: { ready: boolean; issues: { code: string; message: string }[] };
     can_edit_planning?: boolean;
     can_edit_as_assignee?: boolean;
     can_edit_notes?: boolean;
@@ -201,19 +192,8 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
     };
   }, [data?.task?.id, data?.task?.title, data?.crumbs, setCrumbs, t]);
 
-  const withReopen = async <T,>(message: string, run: (confirm_reopen: boolean) => Promise<T>): Promise<T | null> => {
-    try {
-      return await run(false);
-    } catch (e) {
-      const err = e as ApiError;
-      if (err?.code === "reopen_confirmation_required") {
-        const ok = await confirm({ title: t("task.reopen_title"), message: err.message || message, confirmLabel: t("task.reopen_confirm") });
-        if (!ok) return null;
-        return await run(true);
-      }
-      throw e;
-    }
-  };
+  // Editing a Completed task never reopens it any more, so there is nothing to confirm.
+  const withReopen = async <T,>(_message: string, run: (confirm_reopen: boolean) => Promise<T>): Promise<T | null> => run(false);
 
   const isAssignee = !!data?.task?.assignee_id && data.task.assignee_id === session?.me.id;
   const canEditHeader = !!data?.can_edit_as_assignee || isAssignee;
@@ -361,7 +341,7 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
     setStageBusy(true);
     try {
       const body: Record<string, unknown> = { to, expected_version: data.task.version };
-      if (data.task.stage === "successfully_done") {
+      if (data.task.stage === "completed") {
         body.note = t("sprint_board.stage.reopen_note");
       }
       await post(`/tasks/${data.task.id}/stage`, body, newKey());
@@ -371,17 +351,12 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
     } catch (e) {
       const err = e as ApiError;
       if (
-        err.code === "owner_only_stage" ||
         err.code === "owner_only" ||
         err.code === "assignee_only_status" ||
         err.code === "assignee_required_for_status"
       )
         toast(err.message || t("sprint_board.status_assignee_only"), "error");
-      else if (err.code === "not_ready_for_review") {
-        const issues = (err.details?.issues as { code: string; message: string }[] | undefined) ?? data?.readiness?.issues ?? [];
-        setReadyGaps(issues);
-        setTab("overview");
-      } else error(e);
+      else error(e);
     } finally {
       setStageBusy(false);
     }
@@ -399,34 +374,13 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
   const boardStageLabels: Partial<Record<Stage, string>> = {
     todo: t("sprint_board.stage.todo"),
     in_progress: t("sprint_board.stage.in_progress"),
-    successfully_done: t("sprint_board.stage.completed"),
+    completed: t("sprint_board.stage.completed"),
   };
   const overdue = task ? isOverdueDate(task.due_date, task.stage, tz) : false;
 
   return (
     <>
       <div className="scrim" onClick={close} />
-      <Modal
-        open={!!readyGaps}
-        onClose={() => setReadyGaps(null)}
-        title={t("task.ready_checklist_title")}
-        subtitle={t("task.ready_checklist_hint")}
-        small
-      >
-        <ul className="ready-gap-list">
-          {(readyGaps ?? []).map((i, n) => (
-            <li key={n} className="ready-gap-item">
-              <span className="ready-gap-dot" aria-hidden />
-              <span>{friendlyReadyIssue(t, i)}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="row end gap8" style={{ marginTop: 14 }}>
-          <button type="button" className="btn primary" onClick={() => setReadyGaps(null)}>
-            {t("task.ready_checklist_ok")}
-          </button>
-        </div>
-      </Modal>
       <aside className="side-panel" role="dialog" aria-modal="true" aria-label={task?.title ?? t("task.panel")}>
         <div className="sp-head">
           <div className="grow sp-head-main" style={{ minWidth: 0 }}>
@@ -483,13 +437,13 @@ function TaskPanel({ taskKey, focusComment, initialTab }: { taskKey: string; foc
                     ) : (
                       <span
                         className={`stage-btn ${
-                          task.stage === "successfully_done" ? "green" : task.stage === "todo" ? "gray" : "amber"
+                          task.stage === "completed" ? "green" : task.stage === "todo" ? "gray" : "amber"
                         } compact`}
                         title={t("sprint_board.status_assignee_only")}
                       >
                         {boardStageLabels[
-                          task.stage === "successfully_done"
-                            ? "successfully_done"
+                          task.stage === "completed"
+                            ? "completed"
                             : task.stage === "todo"
                               ? "todo"
                               : "in_progress"
@@ -1019,8 +973,8 @@ function OverviewTab({
   };
 
   const toggleChildDone = async (c: { id: string; version: number; stage: string; title: string }) => {
-    const done = c.stage === "successfully_done";
-    const to = done ? "todo" : "successfully_done";
+    const done = c.stage === "completed";
+    const to = done ? "todo" : "completed";
     setChildBusyId(c.id);
     try {
       const body: Record<string, unknown> = { to, expected_version: c.version };
@@ -1030,9 +984,7 @@ function OverviewTab({
     } catch (err) {
       const e = err as ApiError;
       if (
-        e.code === "owner_only_stage" ||
         e.code === "owner_only" ||
-        e.code === "self_approval" ||
         e.code === "assignee_only_status" ||
         e.code === "assignee_required_for_status"
       ) {
@@ -1069,7 +1021,7 @@ function OverviewTab({
           <span className="tp-block-title">{t("task.subtasks")}</span>
           <span className="muted tiny">
             {childTasks.length
-              ? `${childTasks.filter((c) => c.stage === "successfully_done").length}/${childTasks.length}`
+              ? `${childTasks.filter((c) => c.stage === "completed").length}/${childTasks.length}`
               : t("progress.no_subtasks")}
           </span>
         </div>
@@ -1077,7 +1029,7 @@ function OverviewTab({
           {childTasks.map((c: any) => {
             const busy = childBusyId === c.id;
             const editing = editingChildId === c.id;
-            const done = c.stage === "successfully_done";
+            const done = c.stage === "completed";
             return (
               <div key={c.id} className={`tp-child-row${done ? " is-done" : ""}`}>
                 <button

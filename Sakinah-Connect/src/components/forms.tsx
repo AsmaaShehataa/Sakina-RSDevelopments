@@ -775,6 +775,7 @@ export function NewTaskModal({
   projectId,
   milestoneId,
   projectOptions,
+  initialTitle,
   onCreated,
 }: {
   open: boolean;
@@ -783,6 +784,8 @@ export function NewTaskModal({
   milestoneId?: string;
   /** When set (e.g. sprint projects), use this list instead of fetching all projects. */
   projectOptions?: ProjectOpt[];
+  /** Prefill title (e.g. from Tasks list quick-add). */
+  initialTitle?: string;
   onCreated?: (task: any) => void;
 }) {
   const { t } = useT();
@@ -806,7 +809,7 @@ export function NewTaskModal({
 
   useEffect(() => {
     if (!open) return;
-    setTitle("");
+    setTitle(initialTitle?.trim() ?? "");
     setExpected("");
     setPriority(3);
     setClassification("");
@@ -824,7 +827,7 @@ export function NewTaskModal({
       setProjects([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, projectId, milestoneId, projectOptionsKey]);
+  }, [open, projectId, milestoneId, projectOptionsKey, initialTitle]);
 
   useEffect(() => {
     if (!open || !pid) {

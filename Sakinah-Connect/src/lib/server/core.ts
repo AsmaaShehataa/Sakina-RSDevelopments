@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import { Db, maybeOne, one, q } from "./db";
 import type { Actor } from "./auth";
 import { AppError, conflict, forbidden, invalid, notFound } from "./errors";
-import { REVIEWED_STAGES, type NotificationKind } from "../shared/constants";
+import { type NotificationKind } from "../shared/constants";
 
 type C = PoolClient;
 
@@ -58,11 +58,7 @@ export function diff(before: Record<string, any>, after: Record<string, any>) {
 // ------------------------------------------------------------------ notifications
 const PREF_FOR_KIND: Partial<Record<NotificationKind, "assigned" | "review" | "comments" | "blockers" | "events">> = {
   assigned: "assigned",
-  ready_for_review: "review",
-  needs_changes: "review",
-  approved: "review",
-  successfully_done: "review",
-  review_invalidated: "review",
+  completed: "review",
   comment: "comments",
   mention: "comments",
   blocker_resolved: "blockers",
@@ -278,7 +274,7 @@ export async function recomputeMilestone(c: Db, workspaceId: string, milestoneId
   if (!m.deleted_at) {
     const t = await one(
       c,
-      `select count(*)::int as total, count(*) filter (where stage='successfully_done')::int as approved
+      `select count(*)::int as total, count(*) filter (where stage='completed')::int as approved
          from tasks where milestone_id=$1 and deleted_at is null`,
       [milestoneId],
     );
@@ -313,162 +309,28 @@ export async function recomputeProject(c: Db, workspaceId: string, projectId: st
   }
 }
 
-// ------------------------------------------------------------------ readiness
-export type ReadinessIssue = {
-  code: string;
-  message: string;
-  target?: { type: "task" | "subtask" | "check" | "blocker" | "field"; id?: string; field?: string };
-};
-
-export async function evaluateReadiness(c: Db, task: TaskRow): Promise<{ ready: boolean; issues: ReadinessIssue[] }> {
-  const issues: ReadinessIssue[] = [];
-  if (task.project_id && task.milestone_id) {
-    const parents = await maybeOne(
-      c,
-      `select p.deleted_at as pd, m.deleted_at as md, m.project_id = $2 as same
-         from milestones m join projects p on p.id = m.project_id where m.id = $1`,
-      [task.milestone_id, task.project_id],
-    );
-    if (!parents || parents.pd || parents.md || !parents.same)
-      issues.push({ code: "invalid_parents", message: "The Project or Milestone is missing or deleted.", target: { type: "field", field: "milestone_id" } });
-  } else if (!task.sprint_id) {
-    issues.push({ code: "invalid_parents", message: "The Project or Milestone is missing or deleted.", target: { type: "field", field: "milestone_id" } });
-  }
-  if (!task.title.trim()) issues.push({ code: "no_title", message: "Add a title.", target: { type: "field", field: "title" } });
-  if (task.expected_result.trim().length < 8)
-    issues.push({ code: "no_expected_result", message: "Describe the expected result (at least a short sentence).", target: { type: "field", field: "expected_result" } });
-  if (!task.assignee_id) issues.push({ code: "no_assignee", message: "Assign the task to someone.", target: { type: "field", field: "assignee_id" } });
-
-  const checks = await q(c, `select id, condition, required, status, na_reason, tested_content_revision from checks where task_id=$1 and deleted_at is null order by position, created_at`, [task.id]);
-  if (checks.length === 0) {
-    if (task.expected_result.trim().length >= 8)
-      issues.push({ code: "verify_expected", message: "Verify the expected result (mark it Passed) so it counts as the acceptance condition.", target: { type: "field", field: "expected_result" } });
-    else issues.push({ code: "no_criteria", message: "Add at least one acceptance condition.", target: { type: "field", field: "criteria" } });
-  } else {
-    let passed = 0;
-    for (const ch of checks) {
-      if (!ch.required) {
-        if (ch.status === "passed" && ch.tested_content_revision === task.content_revision) passed++;
-        continue;
-      }
-      if (ch.status === "not_applicable") {
-        if (!ch.na_reason) issues.push({ code: "na_without_reason", message: `"${trunc(ch.condition)}" is Not applicable but has no reason.`, target: { type: "check", id: ch.id } });
-        continue;
-      }
-      if (ch.status === "passed") {
-        if (ch.tested_content_revision !== task.content_revision)
-          issues.push({ code: "check_outdated", message: `"${trunc(ch.condition)}" was tested against an older version of the work. Run it again.`, target: { type: "check", id: ch.id } });
-        else passed++;
-        continue;
-      }
-      issues.push({
-        code: ch.status === "failed" ? "check_failed" : "check_not_run",
-        message: ch.status === "failed" ? `"${trunc(ch.condition)}" failed.` : `"${trunc(ch.condition)}" has not been run.`,
-        target: { type: "check", id: ch.id },
-      });
-    }
-    if (passed === 0 && !issues.some((i) => i.code.startsWith("check_")))
-      issues.push({ code: "nothing_verified", message: "At least one acceptance condition must be Passed; Not applicable cannot waive every condition.", target: { type: "field", field: "criteria" } });
-  }
-
-  const subs = await q(c, `select id, title, status from subtasks where task_id=$1 and deleted_at is null and status <> 'done' order by position`, [task.id]);
-  for (const s of subs) issues.push({ code: "subtask_open", message: `Subtask "${trunc(s.title)}" is not Done.`, target: { type: "subtask", id: s.id } });
-
-  const blockers = await q(c, `select id, reason from blockers where task_id=$1 and deleted_at is null and resolved_at is null`, [task.id]);
-  for (const b of blockers) issues.push({ code: "blocker_open", message: `Unresolved blocker: ${trunc(b.reason)}`, target: { type: "blocker", id: b.id } });
-
-  return { ready: issues.length === 0, issues };
-}
-const trunc = (s: string, n = 60) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-
-// ------------------------------------------------------------------ review snapshots & impact
-export async function invalidateSnapshot(c: Db, taskId: string, reason: string) {
-  await c.query(
-    `update review_snapshots set valid=false, invalidated_at=now(), invalidated_reason=$2
-      where task_id=$1 and valid`,
-    [taskId, reason],
-  );
-}
-
-export async function captureSnapshot(c: Db, actor: Actor, task: TaskRow, contextRevision: number) {
-  const checks = await q(c, `select id, condition, status, na_reason, tested_by, tested_at, tested_content_revision, tested_build from checks where task_id=$1 and deleted_at is null order by position`, [task.id]);
-  const files = await q(c, `select id, name, version, checksum, size from attachments where task_id=$1 and deleted_at is null and is_evidence`, [task.id]);
-  const sub = await one(c, `select count(*)::int as total, count(*) filter (where status='done')::int as done from subtasks where task_id=$1 and deleted_at is null`, [task.id]);
-  const seq = (await one(c, `select coalesce(max(seq),0)+1 as n from review_snapshots where task_id=$1`, [task.id])).n;
-  await invalidateSnapshot(c, task.id, "superseded by a new submission");
-  const s = await one(
-    c,
-    `insert into review_snapshots (workspace_id, task_id, seq, content_revision, review_version, context_revision, project_id, milestone_id, checks, files, subtasks_done, subtasks_total, actor_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
-    [task.workspace_id, task.id, seq, task.content_revision, task.review_version, contextRevision, task.project_id, task.milestone_id,
-      JSON.stringify(checks), JSON.stringify(files), sub.done, sub.total, actor.id],
-  );
-  return s;
-}
-
+// ------------------------------------------------------------------ revisions
 export type ImpactOpts = {
-  material?: boolean; // advances content revision (requested behaviour / criteria / tested build)
-  integrity?: boolean; // advances review integrity only (results, evidence, forward child completion)
+  material?: boolean; // advances the content revision (requested behaviour / criteria changed)
+  integrity?: boolean; // results / evidence changed without changing the requested behaviour
   reason: string;
+  /** @deprecated ignored — there is no reopen confirmation any more. */
   confirm?: boolean;
 };
 
 /**
- * Apply the revision rules to a task row that the caller has already locked.
- * - material: content_revision+1 and review_version+1 (old test results become outdated)
- * - integrity: review_version+1 only (tests against unchanged work stay valid)
- * If the task is Ready for Review / In Review / Approved it is atomically returned to In Progress,
- * its current review snapshot is invalidated, the other user is notified and parents are reopened.
- * The caller must pass confirm=true once the user has been told the consequence.
+ * Bump the task's revision counters after a change to its content (acceptance conditions, subtasks, blockers…).
+ * It never changes the stage: editing a Completed task does not reopen it.
  */
-export async function applyReviewImpact(c: C, actor: Actor, task: TaskRow, o: ImpactOpts): Promise<TaskRow> {
+export async function touchRevision(c: C, _actor: Actor, task: TaskRow, o: ImpactOpts): Promise<TaskRow> {
   if (!o.material && !o.integrity) return task;
-  const reviewed = REVIEWED_STAGES.includes(task.stage as any);
-  if (reviewed && !o.confirm) {
-    throw new AppError(
-      409,
-      "reopen_confirmation_required",
-      `This change affects work that is ${task.stage === "successfully_done" ? "Successfully Done" : task.stage === "in_review" ? "In Review" : "Ready for Review"}. Saving will return it to In Progress and invalidate the current review.`,
-      { stage: task.stage, reason: o.reason },
-    );
-  }
   const row = await one(
     c,
     `update tasks set content_revision = content_revision + $2, review_version = review_version + 1,
             version = version + 1, updated_at = now()
-            ${reviewed ? ", stage='in_progress', approved_at=null, approved_by=null, ready_at=null, ready_by=null" : ""}
       where id=$1 returning *, ${task.project_archived ? "true" : "false"} as project_archived`,
     [task.id, o.material ? 1 : 0],
   );
-  if (reviewed) {
-    await invalidateSnapshot(c, task.id, o.reason);
-    await logActivity(c, actor, {
-      action: "task.review_invalidated",
-      entityType: "task",
-      entityId: task.id,
-      projectId: task.project_id,
-      milestoneId: task.milestone_id,
-      taskId: task.id,
-      oldValues: { stage: task.stage },
-      newValues: { stage: "in_progress" },
-      note: o.reason,
-    });
-    const recipients =
-      actor.role === "super_admin"
-        ? await taskEngineers(c, task as any)
-        : await ownerIds(c, task.workspace_id);
-    await notify(c, {
-      workspaceId: task.workspace_id,
-      actorId: actor.id,
-      recipients,
-      kind: "review_invalidated",
-      taskId: task.id,
-      title: `${task.key} reopened: ${o.reason}`,
-      payload: { reason: o.reason, from: task.stage },
-      dedupe: `invalidated:${task.id}:${row.review_version}`,
-    });
-    if (task.milestone_id) await recomputeMilestone(c, task.workspace_id, task.milestone_id);
-  }
   return row as TaskRow;
 }
 

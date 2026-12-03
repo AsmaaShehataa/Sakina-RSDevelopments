@@ -1,6 +1,6 @@
 # Requirements completion report
 
-Generated: 2026-11-25T09:57:03.813Z
+Generated: 2026-12-03T09:52:54.386Z
 
 - [x] **23.1 department membership alone does not expose projects** (P1, done) — visibleProjectsSql / project_members gate
 - [x] **23.2 Project A cannot discover Project B** (P1, done) — list/search/get gated by membership
@@ -11,8 +11,8 @@ Generated: 2026-11-25T09:57:03.813Z
 - [x] **23.7 participating departments no auto admin** (P1, done) — participating table only; no admin insert
 - [x] **23.8 project requests inactive until approved** (P2, done) — project_requests + review flow
 - [x] **23.9 requester cannot approve own request** (P2, done) — self_approval guard
-- [x] **23.10 no self-approval of performed work** (P1, done) — successfully_done blocks assignees
-- [x] **23.11 unfinished subtasks block Successfully Done** (P1, done) — changeStage check
+- [x] **23.10 no self-approval of performed work** (P1, done) — completed blocks assignees
+- [x] **23.11 unfinished subtasks block Completed** (P1, done) — changeStage check
 - [ ] **23.12 views synchronized** (P1, partial) — same listTasks API; DnD still uses stage API
 - [x] **23.13 invalid status rejected by backend** (P1, done) — TRANSITIONS matrix
 - [x] **23.14 removal revokes access** (P1, done) — delete project_members

@@ -56,7 +56,7 @@ export function todayCairo(tz = "Africa/Cairo"): string {
 }
 
 export function isOverdueDate(due: string | null | undefined, stage: string, tz = "Africa/Cairo") {
-  return !!due && stage !== "successfully_done" && due < todayCairo(tz);
+  return !!due && stage !== "completed" && due < todayCairo(tz);
 }
 
 /** Friendly month day, year for ranges (e.g. October 1, 2024). */

@@ -3,7 +3,7 @@ import "@/lib/server/routes";
 import { dispatch } from "@/lib/server/router";
 import { resetThrottle } from "@/lib/server/auth";
 import { pool } from "@/lib/server/db";
-import { fixture, makeReady, makeTask, rejects, world, TEST_PASSWORD } from "./helpers";
+import { fixture, makeStarted, makeTask, rejects, world, TEST_PASSWORD } from "./helpers";
 import { createTeam, daysBetween, getOverview, listTeams, setTeamMembers, updateTeam, weekStart } from "@/lib/server/services/team-space";
 import { STAGES } from "@/lib/shared/constants";
 
@@ -52,9 +52,9 @@ describe("Team Space — empty states", () => {
     expect(o.board.map((c) => c.stage)).toEqual([...STAGES]);
     expect(o.board.every((c) => c.count === 0 && c.items.length === 0)).toBe(true);
     expect(o.members).toEqual([]);
-    expect(o.review_queue).toEqual([]);
+    expect(o).not.toHaveProperty("review_queue");
     expect(o.attention).toEqual([]);
-    expect(o.kpis.ready_for_review).toBe(0);
+    expect(o.kpis.in_progress).toBe(0);
     expect(o.timezone).toBe("Africa/Cairo");
   });
 
@@ -74,38 +74,47 @@ describe("Team Space — counts", () => {
     const fx = await fixture();
     const w = await world(fx);
     const a = await makeTask(fx, w, { title: "Plain todo" });
-    const r = await makeReady(fx, w, { title: "Waiting review" });
+    const r = await makeStarted(fx, w, { title: "Being worked on" });
     const late = await makeTask(fx, w, { title: "Late one" });
     await pool().query(`update tasks set due_date = (now() at time zone 'Africa/Cairo')::date - 3 where id=$1`, [late.id]);
-    await pool().query(`update tasks set ready_at = now() - interval '3 days' where id=$1`, [r.id]);
 
     const o = await getOverview(fx.owner, { sprint_id: w.sprint.id });
     expect(o.sprint?.task_total).toBe(3);
+    expect(o.board.map((c) => c.stage)).toEqual(["todo", "in_progress", "completed"]);
     const col = (s: string) => o.board.find((c) => c.stage === s)!;
     expect(col("todo").count).toBe(2);
-    expect(col("ready_for_review").count).toBe(1);
+    expect(col("in_progress").count).toBe(1);
     expect(o.board.reduce((n, c) => n + c.count, 0)).toBe(3);
-    expect(o.kpis.ready_for_review).toBe(1);
-    expect(o.kpis.oldest_ready_hours).toBeGreaterThanOrEqual(48);
+    expect(o.kpis.todo).toBe(2);
+    expect(o.kpis.in_progress).toBe(1);
     expect(o.kpis.overdue).toBe(1);
     expect(o.kpis.overdue_top_member?.id).toBe(fx.engineer.id);
 
     const eng = o.members.find((m) => m.id === fx.engineer.id)!;
     expect(eng.counts.todo).toBe(2);
-    expect(eng.counts.ready_for_review).toBe(1);
+    expect(eng.counts.in_progress).toBe(1);
     expect(eng.open).toBe(3);
     expect(eng.overdue).toBe(1);
     expect(eng.capacity).toBe(6);
     expect(eng.over_capacity).toBe(false);
 
-    expect(o.review_queue.map((t) => t.id)).toEqual([r.id]);
-    expect(o.review_queue[0].can_review).toBe(true);
     const kinds = Object.fromEntries(o.attention.map((x: any) => [x.task.id, x.kind]));
     expect(kinds[late.id]).toBe("overdue");
-    expect(kinds[r.id]).toBe("stuck_review");
+    expect(kinds[r.id]).toBeUndefined();
     expect(kinds[a.id]).toBeUndefined();
     expect(o.activity.length).toBeGreaterThan(0);
     expect(o.filters.all).toBe(3);
+  });
+
+  it("counts completed tasks this week from the completion time", async () => {
+    const fx = await fixture();
+    const w = await world(fx);
+    const t = await makeStarted(fx, w);
+    await call("POST", `/tasks/${t.id}/stage`, { cookie: await signIn(fx.ownerEmail), body: { to: "completed", expected_version: t.version } });
+    const o = await getOverview(fx.owner, { sprint_id: w.sprint.id });
+    expect(o.board.find((c) => c.stage === "completed")!.count).toBe(1);
+    expect(o.kpis.completed_this_week).toBe(1);
+    expect(o.sprint?.progress_pct).toBe(100);
   });
 });
 
@@ -150,6 +159,10 @@ describe("Team Space — authorization", () => {
     // Every visible card is the engineer's own (listTasks visibility for non-admins).
     const all = o.board.flatMap((c) => c.items);
     expect(all.every((c) => c.assignee_id === fx.engineer.id)).toBe(true);
+    // Super Admin keeps the full team payload (limited_view false) used by the admin Team Space view.
+    const admin = await getOverview(fx.owner, { sprint_id: w.sprint.id });
+    expect(admin.sprint?.limited_view).toBe(false);
+    expect(admin.board.flatMap((c) => c.items).length).toBeGreaterThan(all.length);
   });
 });
 
