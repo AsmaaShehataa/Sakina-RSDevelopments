@@ -1,15 +1,19 @@
 import Image from "next/image";
 import { partners } from "@/data/site";
+import type { Locale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/dictionaries";
 
-export function Partners() {
+export function Partners({ lang }: { lang: Locale }) {
+  const dict = getDictionary(lang);
+
   return (
     <section className="border-y border-white/10 bg-ink-soft px-6 py-20 md:py-24">
       <div className="mx-auto max-w-7xl">
         <div className="mx-auto max-w-2xl text-center">
-          <p className="font-display text-sm tracking-[0.28em] text-accent">شركاء الجودة</p>
+          <p className="font-display text-sm tracking-[0.28em] text-accent">{dict.partners.eyebrow}</p>
           <div className="section-rule mt-5" />
           <h2 className="mt-8 font-display text-2xl text-white md:text-3xl">
-            جودة البناء تبدأ باختيار أجود الخامات وأفضل العلامات التجارية
+            {dict.partners.heading}
           </h2>
         </div>
 

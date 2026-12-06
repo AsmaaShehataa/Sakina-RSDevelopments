@@ -1,20 +1,22 @@
-import { whyPoints } from "@/data/site";
+import type { Locale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/dictionaries";
 
-export function WhySakinah() {
+export function WhySakinah({ lang }: { lang: Locale }) {
+  const { why } = getDictionary(lang);
+
   return (
     <section className="bg-ink px-6 py-24 md:py-32">
       <div className="mx-auto max-w-7xl">
         <div className="mx-auto max-w-3xl text-center">
-          <p className="font-display text-sm tracking-[0.28em] text-accent">لماذا سكينة؟</p>
+          <p className="font-display text-sm tracking-[0.28em] text-accent">{why.eyebrow}</p>
           <div className="section-rule mt-5" />
           <h2 className="mt-8 font-display text-2xl leading-relaxed text-white md:text-4xl md:leading-[1.5]">
-            لأننا في «سكينة» نضع احتياجاتك في صميم اهتمامنا ورؤيتنا، بمساحات مدروسة
-            بعناية، ومرافق متكاملة، وتصميمات عصرية، وأعلى مستويات الاهتمام بالتفاصيل.
+            {why.heading}
           </h2>
         </div>
 
         <ul className="mt-16 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
-          {whyPoints.map((point, index) => (
+          {why.points.map((point, index) => (
             <li key={point.title} className="border-t border-white/10 pt-6">
               <span className="font-display text-xs tracking-[0.25em] text-accent">
                 {String(index + 1).padStart(2, "0")}

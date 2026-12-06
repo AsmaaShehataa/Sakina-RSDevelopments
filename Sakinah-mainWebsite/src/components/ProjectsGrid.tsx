@@ -3,9 +3,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { projects, type ProjectStatus } from "@/data/site";
+import { projects, type ProjectTone } from "@/data/site";
+import { localePath, type Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries";
 
-const filters: Array<"الكل" | ProjectStatus> = ["الكل", "متاح", "قريباً", "مباع"];
+type Filter = "all" | ProjectTone;
+const filters: Filter[] = ["all", "available", "soon", "sold"];
 
 const toneClass = {
   soon: "status-soon",
@@ -13,12 +16,22 @@ const toneClass = {
   sold: "status-sold",
 } as const;
 
-export function ProjectsGrid() {
-  const [filter, setFilter] = useState<(typeof filters)[number]>("الكل");
+export function ProjectsGrid({
+  lang,
+  labels,
+}: {
+  lang: Locale;
+  labels: {
+    status: Dictionary["status"];
+    projects: Dictionary["projects"];
+    empty: string;
+  };
+}) {
+  const [filter, setFilter] = useState<Filter>("all");
 
   const visible = useMemo(() => {
-    if (filter === "الكل") return projects;
-    return projects.filter((project) => project.status === filter);
+    if (filter === "all") return projects;
+    return projects.filter((project) => project.statusTone === filter);
   }, [filter]);
 
   return (
@@ -35,41 +48,44 @@ export function ProjectsGrid() {
                 : "border-white/15 text-white/70 hover:border-white/40 hover:text-white"
             }`}
           >
-            {item}
+            {labels.status[item]}
           </button>
         ))}
       </div>
 
       <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {visible.map((project) => (
-          <Link
-            key={project.title}
-            href={project.href}
-            className="group relative block aspect-[4/3] overflow-hidden bg-ink"
-          >
-            <Image
-              src={project.image}
-              alt={project.title}
-              fill
-              className="object-cover transition duration-700 group-hover:scale-105"
-              sizes="(max-width: 768px) 100vw, 33vw"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/25 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-5 md:p-6">
-              <span
-                className={`inline-flex border px-3 py-1 text-xs tracking-wide ${toneClass[project.statusTone]}`}
-              >
-                {project.status}
-              </span>
-              <h3 className="mt-3 font-display text-xl text-white md:text-2xl">{project.title}</h3>
-              <p className="mt-1 text-sm text-white/65">{project.location}</p>
-            </div>
-          </Link>
-        ))}
+        {visible.map((project) => {
+          const text = labels.projects[project.id];
+          return (
+            <Link
+              key={project.id}
+              href={localePath(lang, project.href)}
+              className="group relative block aspect-[4/3] overflow-hidden bg-ink"
+            >
+              <Image
+                src={project.image}
+                alt={text.title}
+                fill
+                className="object-cover transition duration-700 group-hover:scale-105"
+                sizes="(max-width: 768px) 100vw, 33vw"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/25 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 p-5 md:p-6">
+                <span
+                  className={`inline-flex border px-3 py-1 text-xs tracking-wide ${toneClass[project.statusTone]}`}
+                >
+                  {labels.status[project.statusTone]}
+                </span>
+                <h3 className="mt-3 font-display text-xl text-white md:text-2xl">{text.title}</h3>
+                <p className="mt-1 text-sm text-white/65">{text.location}</p>
+              </div>
+            </Link>
+          );
+        })}
       </div>
 
       {visible.length === 0 ? (
-        <p className="mt-16 text-center text-stone">لا توجد مشروعات ضمن هذا التصنيف حالياً.</p>
+        <p className="mt-16 text-center text-stone">{labels.empty}</p>
       ) : null}
     </div>
   );

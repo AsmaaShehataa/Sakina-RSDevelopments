@@ -1,22 +1,34 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { Contact } from "@/components/Contact";
 import { PageHero } from "@/components/PageHero";
 import { PageShell } from "@/components/PageShell";
 import { site } from "@/data/site";
+import { hasLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/dictionaries";
+import { pageMetadata } from "@/i18n/metadata";
 
-export const metadata: Metadata = {
-  title: "تواصل معنا",
-  description: "فريقنا بكامل الاستعداد للإجابة على جميع استفساراتك.",
-};
+export async function generateMetadata({
+  params,
+}: PageProps<"/[lang]/contact-us">): Promise<Metadata> {
+  const { lang } = await params;
+  if (!hasLocale(lang)) return {};
+  const { pages } = getDictionary(lang);
+  return pageMetadata(lang, "/contact-us", {
+    title: pages.contact.title,
+    description: pages.contact.description,
+  });
+}
 
-export default function ContactPage() {
+export default async function ContactPage({ params }: PageProps<"/[lang]/contact-us">) {
+  const { lang } = await params;
+  if (!hasLocale(lang)) notFound();
+  const dict = getDictionary(lang);
+  const page = dict.pages.contact;
+
   return (
-    <PageShell>
-      <PageHero
-        eyebrow="تواصل معنا"
-        title="تواصلك يسعدنا"
-        description="فريقنا بكامل الاستعداد للإجابة على جميع استفساراتك."
-      />
+    <PageShell lang={lang}>
+      <PageHero eyebrow={page.eyebrow} title={page.heading} description={page.description} />
       <section className="border-b border-white/10 bg-ink-soft px-6 py-10">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-6 text-sm text-stone">
           <a href={site.social.facebook} target="_blank" rel="noreferrer" className="hover:text-white">
@@ -33,7 +45,7 @@ export default function ContactPage() {
           </a>
         </div>
       </section>
-      <Contact />
+      <Contact labels={dict.contact} />
     </PageShell>
   );
 }
