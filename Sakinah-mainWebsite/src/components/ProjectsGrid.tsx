@@ -8,7 +8,8 @@ import { localePath, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries";
 
 type Filter = "all" | ProjectTone;
-const filters: Filter[] = ["all", "available", "soon", "sold"];
+// Same order as the live site: All / Coming soon / Sold / Available.
+const filters: Filter[] = ["all", "soon", "sold", "available"];
 
 const toneClass = {
   soon: "status-soon",
@@ -53,21 +54,21 @@ export function ProjectsGrid({
         ))}
       </div>
 
-      <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {visible.map((project) => {
           const text = labels.projects[project.id];
           return (
             <Link
               key={project.id}
-              href={localePath(lang, project.href)}
-              className="group relative block aspect-[4/3] overflow-hidden bg-ink"
+              href={localePath(lang, `/projects/${project.id}`)}
+              className="group relative block aspect-[4/5] overflow-hidden bg-ink"
             >
               <Image
                 src={project.image}
                 alt={text.title}
                 fill
                 className="object-cover transition duration-700 group-hover:scale-105"
-                sizes="(max-width: 768px) 100vw, 33vw"
+                sizes="(max-width: 640px) 100vw, (max-width: 1280px) 33vw, 25vw"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/25 to-transparent" />
               <div className="absolute inset-x-0 bottom-0 p-5 md:p-6">

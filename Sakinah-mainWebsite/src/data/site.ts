@@ -15,11 +15,11 @@ export const site = {
     whatsapp: "https://wa.me/201117666523",
   },
   logoWhite:
-    "https://sakinah.com.eg/wp-content/uploads/2025/01/White-Logo.png",
+    "/images/logo-white.png",
   logoBlack:
-    "https://sakinah.com.eg/wp-content/uploads/2025/01/Black-Logo.png",
+    "/images/logo-black.png",
   heroImage:
-    "https://sakinah.com.eg/wp-content/uploads/2025/11/Sakinah-Website-Image.png",
+    "/images/hero.jpg",
   aboutVideo:
     "https://sakinah.com.eg/wp-content/uploads/2025/01/Gardenia-Promo.mp4",
 } as const;
@@ -35,94 +35,39 @@ export const nav: Array<{ key: NavKey; href: string; external?: boolean }> = [
   { key: "blog", href: site.blogUrl, external: true },
 ];
 
-export type ProjectTone = "soon" | "available" | "sold";
-export type ProjectId =
-  | "townhills"
-  | "sakinah12"
-  | "sakinah13"
-  | "sakinah14"
-  | "seraya"
-  | "liora";
-
-export const projects: Array<{
-  id: ProjectId;
-  statusTone: ProjectTone;
-  image: string;
-  href: string;
-}> = [
-  {
-    id: "townhills",
-    statusTone: "soon",
-    image:
-      "https://sakinah.com.eg/wp-content/uploads/2025/02/Image_fx-48-1024x559.png",
-    href: "/projects",
-  },
-  {
-    id: "sakinah12",
-    statusTone: "soon",
-    image:
-      "https://sakinah.com.eg/wp-content/uploads/2021/11/Night-Panorama-02-1024x640.png",
-    href: "/projects",
-  },
-  {
-    id: "sakinah13",
-    statusTone: "soon",
-    image:
-      "https://sakinah.com.eg/wp-content/uploads/2025/11/Shot-2-Day-1024x647.png",
-    href: "/projects",
-  },
-  {
-    id: "sakinah14",
-    statusTone: "available",
-    image:
-      "https://sakinah.com.eg/wp-content/uploads/2026/09/Sakinah-14-1024x683.jpeg",
-    href: "/projects",
-  },
-  {
-    id: "seraya",
-    statusTone: "sold",
-    image:
-      "https://sakinah.com.eg/wp-content/uploads/2021/11/Night-V1-1024x819.png",
-    href: "/projects",
-  },
-  {
-    id: "liora",
-    statusTone: "available",
-    image: "https://sakinah.com.eg/wp-content/uploads/2021/11/4-1024x688.jpg",
-    href: "/projects",
-  },
-];
+export { projectList as projects } from "./projects";
+export type { ProjectId, ProjectTone } from "./projects";
 
 export const partners = [
   {
     name: "ABB",
-    src: "https://sakinah.com.eg/wp-content/uploads/2021/11/abb-logo.png",
+    src: "/images/partners/abb.png",
   },
   {
     name: "Jotun",
-    src: "https://sakinah.com.eg/wp-content/uploads/2021/11/jotun-logo.png",
+    src: "/images/partners/jotun.png",
   },
   {
     name: "Cleopatra",
-    src: "https://sakinah.com.eg/wp-content/uploads/2021/11/cleopatra_logo.png",
+    src: "/images/partners/cleopatra.png",
   },
   {
     name: "Schneider Electric",
-    src: "https://sakinah.com.eg/wp-content/uploads/2021/11/Schneider_Electric_2007.svg_.png",
+    src: "/images/partners/schneider-electric.png",
   },
   {
     name: "Baenninger",
-    src: "https://sakinah.com.eg/wp-content/uploads/2021/11/represent_baenninger.png",
+    src: "/images/partners/baenninger.png",
   },
 ] as const;
 
 /** Gallery images — alt text lives in the dictionaries (`pages.media.alts`, same order). */
 export const mediaGallery = [
-  "https://sakinah.com.eg/wp-content/uploads/2026/08/مشروع-ليورا-ريزيدنس.webp",
-  "https://sakinah.com.eg/wp-content/uploads/2026/08/ليورا-ريزيدنس.webp",
-  "https://sakinah.com.eg/wp-content/uploads/2026/08/بيت-الوطن-التكميلي--1024x582.webp",
-  "https://sakinah.com.eg/wp-content/uploads/2026/08/شقق-بيت-الوطن-.webp",
-  "https://sakinah.com.eg/wp-content/uploads/2026/08/منطقة-التجمع-الخامس.png",
-  "https://sakinah.com.eg/wp-content/uploads/2026/08/التجمع-الخامس-1024x760.webp",
-  "https://sakinah.com.eg/wp-content/uploads/2026/08/طرق-القاهرة-الجديدة-.jpg",
+  "/images/media/01-liora-residence-project.webp",
+  "/images/media/02-liora-residence.webp",
+  "/images/media/03-beit-al-watan.webp",
+  "/images/media/04-beit-al-watan-apartments.webp",
+  "/images/media/05-fifth-settlement-area.png",
+  "/images/media/06-fifth-settlement.webp",
+  "/images/media/07-new-cairo-roads.jpg",
 ] as const;

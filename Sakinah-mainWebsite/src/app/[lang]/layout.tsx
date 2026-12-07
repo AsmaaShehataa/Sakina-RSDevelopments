@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
       template: `%s | ${dict.meta.titleSuffix}`,
     },
     description: dict.meta.description,
-    metadataBase: new URL("https://sakinah.com.eg"),
+    metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://home.sakinahegypt.com"),
     openGraph: { locale: dict.meta.ogLocale, siteName: dict.meta.titleSuffix },
   };
 }

@@ -32,7 +32,7 @@ export function Projects({ lang }: { lang: Locale }) {
             return (
               <Link
                 key={project.id}
-                href={localePath(lang, project.href)}
+                href={localePath(lang, `/projects/${project.id}`)}
                 className="group relative block aspect-[4/3] overflow-hidden bg-ink"
               >
                 <Image

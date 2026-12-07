@@ -3,19 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "sakinah.com.eg",
-        pathname: "/wp-content/uploads/**",
-      },
-      {
-        protocol: "https",
-        hostname: "sakinahegypt.com",
-        pathname: "/wp-content/uploads/**",
-      },
-    ],
+  experimental: {
+    // Run PostCSS/Tailwind in worker threads instead of child processes that talk over
+    // loopback TCP sockets — some shared hosts (e.g. Hostinger builds) block those.
+    turbopackPluginRuntimeStrategy: "workerThreads",
   },
   turbopack: {
     rules: {
