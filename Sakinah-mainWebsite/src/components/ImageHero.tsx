@@ -22,7 +22,8 @@ export function ImageHero({
         sizes="100vw"
         className="-z-20 object-cover"
       />
-      <div className="absolute inset-0 -z-10 bg-gradient-to-b from-ink/75 via-ink/65 to-ink/90" />
+      {/* Soft dark veil — close to the live Salient overlay, not a heavy black wash. */}
+      <div className="absolute inset-0 -z-10 bg-gradient-to-b from-ink/55 via-ink/40 to-ink/75" />
       <div className="relative mx-auto flex h-full max-w-7xl flex-col justify-center px-6">
         {children}
       </div>

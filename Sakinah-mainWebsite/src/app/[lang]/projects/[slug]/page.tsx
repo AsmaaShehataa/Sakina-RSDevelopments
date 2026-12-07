@@ -7,6 +7,7 @@ import { ImageHero } from "@/components/ImageHero";
 import { ModelTabs } from "@/components/ModelTabs";
 import { PageShell } from "@/components/PageShell";
 import { Partners } from "@/components/Partners";
+import { iconForStat } from "@/components/ProjectStatIcons";
 import { getProject, neighbours, projectIds } from "@/data/projects";
 import { hasLocale, localePath, locales } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
@@ -15,12 +16,6 @@ import { pageMetadata } from "@/i18n/metadata";
 export function generateStaticParams() {
   return locales.flatMap((lang) => projectIds.map((slug) => ({ lang, slug })));
 }
-
-const toneClass = {
-  soon: "status-soon",
-  available: "status-available",
-  sold: "status-sold",
-} as const;
 
 export async function generateMetadata({
   params,
@@ -36,12 +31,12 @@ export async function generateMetadata({
   });
 }
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
+function SectionEyebrow({ children }: { children: React.ReactNode }) {
   return (
-    <div className="text-center">
-      <div className="section-rule" />
-      <h2 className="mt-6 font-display text-3xl text-white md:text-4xl">{children}</h2>
-    </div>
+    <p className="text-center font-display text-sm tracking-[0.2em] text-accent">
+      <span aria-hidden="true">━ </span>
+      {children}
+    </p>
   );
 }
 
@@ -58,44 +53,45 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
   const launched = detail.about.length > 0;
 
   return (
-    <PageShell lang={lang}>
-      {/* Hero */}
-      <ImageHero image={project.hero} alt={title} className="min-h-[70vh] py-24 md:py-32">
+    <PageShell lang={lang} headerVariant="overlay" mainClassName="bg-paper text-ink">
+      {/* Hero — full-bleed photo + title, matching the live page */}
+      <ImageHero image={project.hero} alt={title} className="min-h-[78vh] py-28 md:py-36">
         <div className="max-w-3xl">
-          <span
-            className={`inline-flex border px-3 py-1 text-xs tracking-wide ${toneClass[project.statusTone]}`}
-          >
-            {dict.status[project.statusTone]}
-          </span>
-          <p className="mt-6 font-display text-base tracking-wide text-accent md:text-lg">
+          <p className="font-display text-base text-white md:text-lg">
             <span aria-hidden="true">━ </span>
             {detail.kicker}
             {detail.city ? (
               <>
                 <br />
-                <span className="text-white/80">{detail.city}</span>
+                <span className="text-white/85">{detail.city}</span>
               </>
             ) : null}
           </p>
           <h1 className="mt-4 font-display text-4xl text-white md:text-6xl">{detail.heading}</h1>
         </div>
+      </ImageHero>
 
-        {detail.stats.length > 0 ? (
-          <dl className="mt-12 flex flex-wrap gap-px border border-white/15 bg-white/15">
+      {/* Stats — cream row with accent icons, as on the live page */}
+      {detail.stats.length > 0 ? (
+        <section className="border-b border-ink/10 bg-paper px-6 py-14 md:py-16">
+          <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-10 md:grid-cols-4 md:gap-8">
             {detail.stats.map((stat) => (
-              <div key={stat.label} className="min-w-40 flex-1 basis-40 bg-ink/70 p-5 backdrop-blur-sm">
-                <dt className="text-xs text-white/55">{stat.label}</dt>
-                <dd className="mt-2 font-display text-lg text-white">{stat.value}</dd>
+              <div key={stat.label} className="text-center">
+                <div className="mx-auto flex h-12 items-center justify-center text-accent">
+                  {iconForStat(stat.label)}
+                </div>
+                <dt className="mt-4 text-sm text-ink/55">{stat.label}</dt>
+                <dd className="mt-2 font-display text-xl text-ink md:text-2xl">{stat.value}</dd>
               </div>
             ))}
           </dl>
-        ) : null}
-      </ImageHero>
+        </section>
+      ) : null}
 
       {/* About */}
-      <section className="bg-ink-soft px-6 py-20 md:py-28">
+      <section className="bg-paper px-6 py-20 md:py-28">
         <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-2 lg:gap-20">
-          <div className="relative aspect-[4/3] overflow-hidden bg-ink">
+          <div className="relative mx-auto aspect-[4/5] w-full max-w-md overflow-hidden rounded-t-[50%] bg-mist lg:max-w-none">
             <Image
               src={project.about}
               alt={title}
@@ -105,14 +101,14 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
             />
           </div>
           <div>
-            <p className="font-display text-sm tracking-[0.28em] text-accent">
+            <p className="font-display text-sm tracking-[0.2em] text-accent">
               <span aria-hidden="true">━ </span>
               {ui.about}
             </p>
-            <h2 className="mt-6 font-display text-2xl leading-snug text-white md:text-4xl">
+            <h2 className="mt-6 font-display text-2xl leading-snug text-ink md:text-4xl">
               {launched ? `“${detail.quote}”` : `“${ui.notLaunchedQuote}”`}
             </h2>
-            <div className="mt-6 space-y-4 text-base leading-8 text-stone">
+            <div className="mt-6 space-y-4 text-base leading-8 text-ink/70">
               {launched ? (
                 detail.about.map((paragraph) => <p key={paragraph}>{paragraph}</p>)
               ) : (
@@ -122,7 +118,7 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
             {!launched ? (
               <a
                 href="#contact"
-                className="mt-8 inline-flex min-h-12 items-center justify-center bg-accent px-8 text-sm font-medium text-ink transition hover:brightness-110"
+                className="mt-8 inline-flex min-h-12 items-center justify-center bg-accent px-8 text-sm font-medium text-white transition hover:brightness-110"
               >
                 {ui.registerInterest}
               </a>
@@ -133,14 +129,15 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
 
       {/* Unit models */}
       {project.models && detail.models ? (
-        <section className="bg-ink px-6 py-20 md:py-28">
+        <section className="bg-paper px-6 py-20 md:py-28">
           <div className="mx-auto max-w-7xl">
-            <SectionTitle>{ui.models}</SectionTitle>
-            <p className="mx-auto mt-5 max-w-2xl text-center text-base leading-8 text-stone">
+            <SectionEyebrow>{ui.models}</SectionEyebrow>
+            <p className="mx-auto mt-5 max-w-2xl text-center text-base leading-8 text-ink/70">
               {ui.modelsBody}
             </p>
             <div className="mt-12">
               <ModelTabs
+                tone="light"
                 tabs={project.models.map((image, i) => ({
                   image,
                   label: detail.models?.[i] ?? String(i + 1),
@@ -154,15 +151,15 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
 
       {/* Video */}
       {project.video ? (
-        <section className="bg-ink px-6 py-20 md:py-28">
+        <section className="bg-paper px-6 py-20 md:py-28">
           <div className="mx-auto max-w-5xl">
-            <SectionTitle>{ui.video}</SectionTitle>
+            <SectionEyebrow>{ui.video}</SectionEyebrow>
             <video
               controls
               preload="metadata"
               playsInline
               poster={project.hero}
-              className="mt-12 aspect-video w-full bg-black"
+              className="mt-12 aspect-video w-full bg-ink"
             >
               <source src={project.video} type="video/mp4" />
             </video>
@@ -172,17 +169,17 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
 
       {/* Features */}
       {project.features ? (
-        <section className="bg-ink-soft px-6 py-20 md:py-28">
+        <section className="bg-paper px-6 py-20 md:py-28">
           <div className="mx-auto max-w-7xl">
-            <SectionTitle>{ui.features}</SectionTitle>
-            <p className="mx-auto mt-5 max-w-2xl text-center text-base leading-8 text-stone">
+            <SectionEyebrow>{ui.features}</SectionEyebrow>
+            <p className="mx-auto mt-5 max-w-2xl text-center text-base leading-8 text-ink/70">
               {ui.featuresBody}
             </p>
-            <ul className="mt-14 grid gap-px border border-white/10 bg-white/10 sm:grid-cols-2 lg:grid-cols-4">
+            <ul className="mt-14 grid gap-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {project.features.map((key) => (
-                <li key={key} className="bg-ink-soft p-6">
-                  <h3 className="font-display text-lg text-accent">{dict.features[key].title}</h3>
-                  <p className="mt-2 text-sm leading-7 text-stone">{dict.features[key].text}</p>
+                <li key={key} className="text-center">
+                  <h3 className="font-display text-lg text-ink">{dict.features[key].title}</h3>
+                  <p className="mt-2 text-sm leading-7 text-ink/60">{dict.features[key].text}</p>
                 </li>
               ))}
             </ul>
@@ -192,24 +189,25 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
 
       {/* Partners */}
       {project.features ? (
-        <Partners lang={lang} eyebrow={ui.partners} heading={ui.partnersBody} />
+        <Partners lang={lang} tone="light" eyebrow={ui.partners} heading={ui.partnersBody} />
       ) : null}
 
-      {/* Gallery */}
+      {/* Gallery — same order/count as the live site */}
       {project.gallery ? (
-        <section className="bg-ink px-6 py-20 md:py-28">
+        <section className="bg-paper px-6 py-20 md:py-28">
           <div className="mx-auto max-w-7xl">
-            <SectionTitle>{ui.gallery}</SectionTitle>
-            <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="columns-1 gap-4 sm:columns-2 lg:columns-3">
               {project.gallery.map((image, i) => (
-                <div key={image} className="relative aspect-[4/3] overflow-hidden bg-ink-soft">
-                  <Image
-                    src={image}
-                    alt={`${title} — ${i + 1}`}
-                    fill
-                    className="object-cover transition duration-700 hover:scale-105"
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                  />
+                <div key={`${image}-${i}`} className="mb-4 break-inside-avoid overflow-hidden">
+                  <div className="relative aspect-[4/3]">
+                    <Image
+                      src={image}
+                      alt={`${title} — ${i + 1}`}
+                      fill
+                      className="object-cover transition duration-700 hover:scale-105"
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                    />
+                  </div>
                 </div>
               ))}
             </div>
@@ -219,11 +217,11 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
 
       {/* Calls to action */}
       {launched ? (
-        <section className="bg-ink-soft px-6 py-16">
+        <section className="bg-paper px-6 pb-20">
           <div className="mx-auto flex max-w-3xl flex-col items-center justify-center gap-4 sm:flex-row">
             <a
               href="#contact"
-              className="inline-flex min-h-12 w-full items-center justify-center bg-accent px-8 text-sm font-medium text-ink transition hover:brightness-110 sm:w-auto"
+              className="inline-flex min-h-12 w-full items-center justify-center bg-accent px-8 text-sm font-medium text-white transition hover:brightness-110 sm:w-auto"
             >
               {ui.registerInterest}
             </a>
@@ -232,7 +230,7 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
                 href={project.brochure}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-12 w-full items-center justify-center border border-white/25 px-8 text-sm text-white transition hover:border-accent hover:text-accent sm:w-auto"
+                className="inline-flex min-h-12 w-full items-center justify-center border border-ink/20 px-8 text-sm text-ink transition hover:border-accent hover:text-accent sm:w-auto"
               >
                 {ui.brochure} 📄
               </a>
@@ -260,7 +258,7 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
                 className="-z-20 object-cover transition duration-700 group-hover:scale-105"
                 sizes="(max-width: 768px) 100vw, 50vw"
               />
-              <div className="absolute inset-0 -z-10 bg-gradient-to-t from-ink via-ink/50 to-ink/30" />
+              <div className="absolute inset-0 -z-10 bg-gradient-to-t from-ink via-ink/50 to-ink/20" />
               <div>
                 <p className="text-sm text-accent">{label}</p>
                 <p className="mt-2 font-display text-2xl text-white md:text-3xl">
@@ -269,7 +267,7 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
               </div>
             </Link>
           ) : (
-            <div key={`empty-${i}`} className="hidden bg-ink-soft md:block" />
+            <div key={`empty-${i}`} className="hidden bg-paper md:block" />
           ),
         )}
       </section>

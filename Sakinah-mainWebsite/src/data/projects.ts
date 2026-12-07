@@ -79,7 +79,7 @@ export const projectList: ProjectData[] = [
     about: "/images/projects/sakinah14/about.jpeg",
     models: [1, 2, 3, 4].map((n) => `/images/projects/sakinah14/models/${n}.jpeg`),
     features: baseFeatures,
-    gallery: numbered("/images/projects/sakinah14/gallery", 6, "jpeg"),
+    gallery: numbered("/images/projects/sakinah14/gallery", 10, "jpeg"),
     brochure: "/files/sakinah14-brochure.pdf",
   },
   {

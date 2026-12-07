@@ -20,6 +20,7 @@ const toneClass = {
 export function ProjectsGrid({
   lang,
   labels,
+  tone = "dark",
 }: {
   lang: Locale;
   labels: {
@@ -27,8 +28,10 @@ export function ProjectsGrid({
     projects: Dictionary["projects"];
     empty: string;
   };
+  tone?: "dark" | "light";
 }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const light = tone === "light";
 
   const visible = useMemo(() => {
     if (filter === "all") return projects;
@@ -46,7 +49,9 @@ export function ProjectsGrid({
             className={`min-h-10 border px-5 text-sm transition ${
               filter === item
                 ? "border-accent bg-accent/10 text-accent"
-                : "border-white/15 text-white/70 hover:border-white/40 hover:text-white"
+                : light
+                  ? "border-ink/15 text-ink/60 hover:border-ink/40 hover:text-ink"
+                  : "border-white/15 text-white/70 hover:border-white/40 hover:text-white"
             }`}
           >
             {labels.status[item]}
@@ -86,7 +91,9 @@ export function ProjectsGrid({
       </div>
 
       {visible.length === 0 ? (
-        <p className="mt-16 text-center text-stone">{labels.empty}</p>
+        <p className={`mt-16 text-center ${light ? "text-ink/50" : "text-stone"}`}>
+          {labels.empty}
+        </p>
       ) : null}
     </div>
   );

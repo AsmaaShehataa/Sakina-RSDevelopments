@@ -7,23 +7,36 @@ export function Partners({
   lang,
   eyebrow,
   heading,
+  tone = "dark",
 }: {
   lang: Locale;
   /** Optional overrides (project pages use their own wording). */
   eyebrow?: string;
   heading?: string;
+  tone?: "dark" | "light";
 }) {
   const dict = getDictionary(lang);
+  const light = tone === "light";
 
   return (
-    <section className="border-y border-white/10 bg-ink-soft px-6 py-20 md:py-24">
+    <section
+      className={`px-6 py-20 md:py-24 ${
+        light ? "border-y border-ink/10 bg-paper" : "border-y border-white/10 bg-ink-soft"
+      }`}
+    >
       <div className="mx-auto max-w-7xl">
         <div className="mx-auto max-w-2xl text-center">
-          <p className="font-display text-sm tracking-[0.28em] text-accent">{eyebrow ?? dict.partners.eyebrow}</p>
-          <div className="section-rule mt-5" />
-          <h2 className="mt-8 font-display text-2xl text-white md:text-3xl">
+          <p className="font-display text-sm tracking-[0.28em] text-accent">
+            <span aria-hidden="true">━ </span>
+            {eyebrow ?? dict.partners.eyebrow}
+          </p>
+          <p
+            className={`mx-auto mt-6 max-w-2xl text-base leading-8 ${
+              light ? "text-ink/70" : "font-display text-2xl text-white md:text-3xl"
+            }`}
+          >
             {heading ?? dict.partners.heading}
-          </h2>
+          </p>
         </div>
 
         <div className="mt-14 flex flex-wrap items-center justify-center gap-10 md:gap-14">
