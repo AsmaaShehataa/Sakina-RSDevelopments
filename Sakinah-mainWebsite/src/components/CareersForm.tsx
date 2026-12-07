@@ -1,0 +1,115 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import { whatsappUrl } from "@/data/site";
+import { localePath, type Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries";
+
+export function CareersForm({
+  lang,
+  labels,
+}: {
+  lang: Locale;
+  labels: Dictionary["pages"]["careers"];
+}) {
+  const [sending, setSending] = useState(false);
+  const form = labels.form;
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSending(true);
+    const data = new FormData(event.currentTarget);
+    const file = data.get("cv");
+    const fileName = file instanceof File && file.name ? file.name : "";
+    const lines = [
+      labels.whatsappTitle,
+      `${form.fullName}: ${data.get("fullName") || ""}`,
+      `${form.email}: ${data.get("email") || ""}`,
+      `${form.phone}: ${data.get("phone") || ""}`,
+      `${form.jobTitle}: ${data.get("jobTitle") || ""}`,
+      `${form.jobCode}: ${data.get("jobCode") || ""}`,
+      `${form.experience}: ${data.get("experience") || ""}`,
+      fileName ? `${form.cv}: ${fileName}` : "",
+      "",
+      String(data.get("additional") || ""),
+      "",
+      form.cvNote,
+    ];
+    window.open(whatsappUrl(lines.filter(Boolean).join("\n")), "_blank", "noopener,noreferrer");
+    setSending(false);
+  }
+
+  const field =
+    "min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent";
+
+  return (
+    <form className="mx-auto mt-10 max-w-xl space-y-4" onSubmit={onSubmit}>
+      <label className="block">
+        <span className="sr-only">{form.fullName}</span>
+        <input name="fullName" required placeholder={form.fullName} className={field} />
+      </label>
+      <label className="block">
+        <span className="sr-only">{form.email}</span>
+        <input type="email" name="email" required placeholder={form.email} className={field} />
+      </label>
+      <label className="block">
+        <span className="sr-only">{form.phone}</span>
+        <input name="phone" required placeholder={form.phone} className={field} dir="ltr" />
+      </label>
+      <label className="block">
+        <span className="sr-only">{form.jobTitle}</span>
+        <input name="jobTitle" placeholder={form.jobTitle} className={field} />
+      </label>
+      <label className="block">
+        <span className="sr-only">{form.jobCode}</span>
+        <input name="jobCode" placeholder={form.jobCode} className={field} />
+      </label>
+      <label className="block">
+        <span className="sr-only">{form.experience}</span>
+        <input name="experience" placeholder={form.experience} className={field} />
+      </label>
+      <label className="block">
+        <span className="mb-2 block text-sm text-white/70">{form.cv}</span>
+        <input
+          type="file"
+          name="cv"
+          accept=".pdf,.doc,.docx"
+          className="w-full text-sm text-white/80 file:me-4 file:border-0 file:bg-white file:px-4 file:py-2 file:text-sm file:text-ink"
+        />
+      </label>
+      <label className="block">
+        <span className="sr-only">{form.additional}</span>
+        <textarea
+          name="additional"
+          rows={4}
+          placeholder={form.additional}
+          className="w-full border border-white/25 bg-white/5 px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={sending}
+        className="inline-flex min-h-12 items-center justify-center bg-white px-10 text-sm text-ink transition hover:bg-accent disabled:opacity-60"
+      >
+        {form.submit}
+      </button>
+      <p className="text-xs leading-6 text-white/55">
+        {form.consentBefore}{" "}
+        <a
+          href={localePath(lang, "/privacy-policy")}
+          className="underline underline-offset-2 hover:text-white"
+        >
+          {form.privacy}
+        </a>{" "}
+        |{" "}
+        <a
+          href={localePath(lang, "/terms-and-conditions")}
+          className="underline underline-offset-2 hover:text-white"
+        >
+          {form.terms}
+        </a>
+      </p>
+      <p className="text-xs leading-6 text-white/45">{form.cvNote}</p>
+    </form>
+  );
+}

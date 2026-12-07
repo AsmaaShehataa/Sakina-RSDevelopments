@@ -39,7 +39,7 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
         <Projects lang={lang} />
         <WhySakinah lang={lang} />
         <Partners lang={lang} />
-        <Contact labels={dict.contact} />
+        <Contact lang={lang} labels={dict.contact} />
       </main>
       <SiteFooter lang={lang} />
     </>

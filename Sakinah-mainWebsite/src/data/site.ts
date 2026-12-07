@@ -6,13 +6,15 @@ export const site = {
   phone: "015-0000-1696",
   phoneHref: "tel:+201500001696",
   email: "hello@sakinahegypt.com",
-  whatsapp: "https://wa.me/201117666523",
+  /** Official WhatsApp (matches live site + user request). */
+  whatsappPhone: "201500001696",
+  whatsapp: "https://api.whatsapp.com/send/?phone=201500001696",
   blogUrl: "https://sakinahegypt.com/blog",
   social: {
     facebook: "https://www.facebook.com/SakinahEgypt/",
     instagram: "https://www.instagram.com/sakinah_eg/",
     youtube: "https://www.youtube.com/@sakinahegypt",
-    whatsapp: "https://wa.me/201117666523",
+    whatsapp: "https://api.whatsapp.com/send/?phone=201500001696",
   },
   logoWhite:
     "/images/logo-white.png",
@@ -23,6 +25,13 @@ export const site = {
   aboutVideo:
     "https://sakinah.com.eg/wp-content/uploads/2025/01/Gardenia-Promo.mp4",
 } as const;
+
+/** Build a WhatsApp chat URL for the official number (optional prefilled message). */
+export function whatsappUrl(text?: string) {
+  const base = `https://api.whatsapp.com/send/?phone=${site.whatsappPhone}&type=phone_number&app_absent=0`;
+  if (!text) return base;
+  return `${base}&text=${encodeURIComponent(text)}`;
+}
 
 export type NavKey = "home" | "about" | "projects" | "contact" | "careers" | "blog";
 

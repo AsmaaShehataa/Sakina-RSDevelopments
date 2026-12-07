@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { nav, site } from "@/data/site";
+import { nav, site, whatsappUrl } from "@/data/site";
 import { localePath, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 
@@ -29,7 +29,7 @@ export function SiteFooter({ lang }: { lang: Locale }) {
             <a href={site.social.youtube} target="_blank" rel="noreferrer" className="hover:text-white">
               YouTube
             </a>
-            <a href={site.social.whatsapp} target="_blank" rel="noreferrer" className="hover:text-white">
+            <a href={whatsappUrl()} target="_blank" rel="noreferrer" className="hover:text-white">
               WhatsApp
             </a>
           </div>

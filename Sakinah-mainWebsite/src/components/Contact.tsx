@@ -1,10 +1,21 @@
 "use client";
 
+import Image from "next/image";
 import { FormEvent, useState } from "react";
-import { site } from "@/data/site";
+import { site, whatsappUrl } from "@/data/site";
+import { localePath, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries";
 
-export function Contact({ labels }: { labels: Dictionary["contact"] }) {
+export function Contact({
+  labels,
+  lang,
+  /** Photo background like the live contact / project pages. */
+  backgroundImage = "/images/contact-bg.jpg",
+}: {
+  labels: Dictionary["contact"];
+  lang?: Locale;
+  backgroundImage?: string;
+}) {
   const [sending, setSending] = useState(false);
   const { form } = labels;
 
@@ -22,19 +33,30 @@ export function Contact({ labels }: { labels: Dictionary["contact"] }) {
       "",
       String(data.get("message") || ""),
     ];
-    const text = encodeURIComponent(lines.filter(Boolean).join("\n"));
-    window.open(`${site.whatsapp}?text=${text}`, "_blank", "noopener,noreferrer");
+    window.open(whatsappUrl(lines.filter(Boolean).join("\n")), "_blank", "noopener,noreferrer");
     setSending(false);
   }
 
+  const privacyHref = lang ? localePath(lang, "/privacy-policy") : "/privacy-policy";
+  const termsHref = lang ? localePath(lang, "/terms-and-conditions") : "/terms-and-conditions";
+
   return (
-    <section id="contact" className="bg-ink px-6 py-24 md:py-32">
+    <section id="contact" className="relative isolate overflow-hidden px-6 py-24 md:py-32">
+      <Image
+        src={backgroundImage}
+        alt=""
+        fill
+        className="-z-20 object-cover"
+        sizes="100vw"
+      />
+      <div className="absolute inset-0 -z-10 bg-ink/80" />
+
       <div className="mx-auto grid max-w-7xl gap-16 lg:grid-cols-[1fr_1.1fr] lg:gap-20">
         <div>
           <p className="font-display text-sm tracking-[0.28em] text-accent">{labels.eyebrow}</p>
           <div className="mt-5 h-0.5 w-10 bg-accent" />
           <h2 className="mt-8 font-display text-4xl text-white md:text-5xl">{labels.heading}</h2>
-          <p className="mt-5 max-w-md text-base leading-8 text-stone">{labels.body}</p>
+          <p className="mt-5 max-w-md text-base leading-8 text-white/75">{labels.body}</p>
 
           <dl className="mt-12 space-y-8 text-sm">
             <div>
@@ -75,7 +97,7 @@ export function Contact({ labels }: { labels: Dictionary["contact"] }) {
               <input
                 name="lastName"
                 placeholder={form.lastName}
-                className="min-h-12 w-full border border-white/15 bg-transparent px-4 text-sm text-white outline-none transition placeholder:text-white/35 focus:border-accent"
+                className="min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
               />
             </label>
             <label className="block">
@@ -83,7 +105,7 @@ export function Contact({ labels }: { labels: Dictionary["contact"] }) {
               <input
                 name="firstName"
                 placeholder={form.firstName}
-                className="min-h-12 w-full border border-white/15 bg-transparent px-4 text-sm text-white outline-none transition placeholder:text-white/35 focus:border-accent"
+                className="min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
               />
             </label>
           </div>
@@ -93,7 +115,7 @@ export function Contact({ labels }: { labels: Dictionary["contact"] }) {
               type="email"
               name="email"
               placeholder={form.email}
-              className="min-h-12 w-full border border-white/15 bg-transparent px-4 text-sm text-white outline-none transition placeholder:text-white/35 focus:border-accent"
+              className="min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
             />
           </label>
           <label className="block">
@@ -101,7 +123,7 @@ export function Contact({ labels }: { labels: Dictionary["contact"] }) {
             <input
               name="phone"
               placeholder={form.phone}
-              className="min-h-12 w-full border border-white/15 bg-transparent px-4 text-sm text-white outline-none transition placeholder:text-white/35 focus:border-accent"
+              className="min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
               dir="ltr"
             />
           </label>
@@ -111,7 +133,7 @@ export function Contact({ labels }: { labels: Dictionary["contact"] }) {
               name="type"
               defaultValue=""
               required
-              className="min-h-12 w-full border border-white/15 bg-ink px-4 text-sm text-white outline-none transition focus:border-accent"
+              className="min-h-12 w-full border border-white/25 bg-ink/80 px-4 text-sm text-white outline-none transition focus:border-accent"
             >
               <option value="" disabled>
                 {form.inquiryType}
@@ -130,7 +152,7 @@ export function Contact({ labels }: { labels: Dictionary["contact"] }) {
               rows={5}
               required
               placeholder={form.messagePlaceholder}
-              className="w-full border border-white/15 bg-transparent px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/35 focus:border-accent"
+              className="w-full border border-white/25 bg-white/5 px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
             />
           </label>
           <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -142,15 +164,24 @@ export function Contact({ labels }: { labels: Dictionary["contact"] }) {
               {form.submit}
             </button>
             <a
-              href={site.whatsapp}
+              href={whatsappUrl()}
               target="_blank"
               rel="noreferrer"
-              className="text-sm text-white/70 underline-offset-4 transition hover:text-white hover:underline"
+              className="text-sm text-white/80 underline-offset-4 transition hover:text-white hover:underline"
             >
               {form.whatsapp}
             </a>
           </div>
-          <p className="pt-2 text-xs leading-6 text-white/40">{form.consent}</p>
+          <p className="pt-2 text-xs leading-6 text-white/50">
+            {form.consentBefore}{" "}
+            <a href={privacyHref} className="underline underline-offset-2 hover:text-white">
+              {form.privacy}
+            </a>{" "}
+            |{" "}
+            <a href={termsHref} className="underline underline-offset-2 hover:text-white">
+              {form.terms}
+            </a>
+          </p>
         </form>
       </div>
     </section>

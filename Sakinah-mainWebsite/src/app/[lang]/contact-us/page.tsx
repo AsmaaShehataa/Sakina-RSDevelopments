@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Contact } from "@/components/Contact";
-import { PageHero } from "@/components/PageHero";
 import { PageShell } from "@/components/PageShell";
-import { site } from "@/data/site";
+import { site, whatsappUrl } from "@/data/site";
 import { hasLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { pageMetadata } from "@/i18n/metadata";
@@ -27,25 +26,41 @@ export default async function ContactPage({ params }: PageProps<"/[lang]/contact
   const page = dict.pages.contact;
 
   return (
-    <PageShell lang={lang}>
-      <PageHero eyebrow={page.eyebrow} title={page.heading} description={page.description} />
-      <section className="border-b border-white/10 bg-ink-soft px-6 py-10">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-6 text-sm text-stone">
-          <a href={site.social.facebook} target="_blank" rel="noreferrer" className="hover:text-white">
-            Facebook
-          </a>
-          <a href={site.social.instagram} target="_blank" rel="noreferrer" className="hover:text-white">
-            Instagram
-          </a>
-          <a href={site.social.whatsapp} target="_blank" rel="noreferrer" className="hover:text-white">
-            WhatsApp
-          </a>
-          <a href={`mailto:${site.email}`} className="hover:text-white" dir="ltr">
-            {site.email}
-          </a>
+    <PageShell lang={lang} headerVariant="overlay" mainClassName="bg-paper text-ink">
+      <section className="bg-paper px-6 pb-16 pt-28 md:pb-20 md:pt-36">
+        <div className="mx-auto max-w-4xl text-center">
+          <p className="text-base leading-8 text-ink/65 md:text-lg">{page.description}</p>
+          <h1 className="mt-6 font-display text-4xl text-ink md:text-6xl">{page.heading}</h1>
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-8 text-sm tracking-wide text-ink/70">
+            <a
+              href={site.social.facebook}
+              target="_blank"
+              rel="noreferrer"
+              className="transition hover:text-accent"
+            >
+              Facebook
+            </a>
+            <a
+              href={site.social.instagram}
+              target="_blank"
+              rel="noreferrer"
+              className="transition hover:text-accent"
+            >
+              Instagram
+            </a>
+            <a
+              href={whatsappUrl()}
+              target="_blank"
+              rel="noreferrer"
+              className="transition hover:text-accent"
+            >
+              WhatsApp
+            </a>
+          </div>
         </div>
       </section>
-      <Contact labels={dict.contact} />
+
+      <Contact lang={lang} labels={dict.contact} />
     </PageShell>
   );
 }

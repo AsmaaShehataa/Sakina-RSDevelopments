@@ -52,7 +52,7 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
         </div>
       </section>
 
-      <Contact labels={dict.contact} />
+      <Contact lang={lang} labels={dict.contact} />
     </PageShell>
   );
 }
