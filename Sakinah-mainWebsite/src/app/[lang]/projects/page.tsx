@@ -27,7 +27,7 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
   const page = dict.pages.projects;
 
   return (
-    <PageShell lang={lang} headerVariant="overlay" mainClassName="bg-paper text-ink">
+    <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
       <ImageHero image="/images/projects/page-hero.jpg" className="min-h-[60vh] py-24 md:py-32">
         <div className="mx-auto max-w-3xl text-center">
           <h1 className="font-display text-4xl text-white md:text-6xl">{page.heading}</h1>

@@ -262,12 +262,14 @@ export const ar = {
     },
   },
   footer: {
-    about: "سكينة للتطوير العقاري … Sakinah Developments",
+    about: "سَكينـــــة للتطوير العقاري … Sakinah Developments",
     sitemap: "خريطة الموقع",
     contact: "تواصل",
+    laws: "القوانين",
+    joinUs: "إنضم لنا",
     privacy: "سياسة الخصوصية",
     terms: "الشروط والأحكام",
-    copyright: "© سكينة للتطوير العقاري 2026. جميع الحقوق محفوظة",
+    copyright: "© سكينة للتطوير العقاري 2026 . جميع الحقوق محفوظة",
   },
   pages: {
     about: {
@@ -395,24 +397,28 @@ export const ar = {
     pillars: [
       {
         id: "innovation",
+        englishTitle: "INNOVATION",
         title: "الإبتكار والتميز",
         body: "في \"سكينة\"، المشاريع ليست مجرد مبانٍ، بل تجارب متكاملة تحتاج إلى عقول مبتكرة. سواء كنت مهندساً، مصمماً، مسوّقاً، أو خبيراً في أي مجال، ستجد تحديات تفتح لك آفاق التطور، وترسّخ قيم الإبداع والابتكار",
         image: "/images/careers/innovation.png",
       },
       {
         id: "diversity",
+        englishTitle: "DIVERSITY",
         title: "التنوع والتناغم",
         body: "نعمل على تمكين جميع الأفراد، ونؤمن بأن التنوع في الخلفيات والخبرات يغذّي الابتكار ويخلق بيئة عمل أكثر تناغم وثراء",
         image: "/images/careers/diversity.png",
       },
       {
         id: "recognition",
+        englishTitle: "RECOGNITION",
         title: "التقدير والتشجيع",
         body: "مكافأة الإنجازات وتشجيع الأفكار الجديدة مهما كانت بسيطة",
         image: "/images/careers/recognition.png",
       },
       {
         id: "growth",
+        englishTitle: "GROWTH",
         title: "التطوير المستمر",
         body: "فرص تدريب ودعم مهني مستمر، لنساعدك على الارتقاء بمهاراتك وتحقيق أهدافك",
         image: "/images/careers/growth.png",

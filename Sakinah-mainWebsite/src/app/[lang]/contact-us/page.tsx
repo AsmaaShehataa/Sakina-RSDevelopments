@@ -26,7 +26,7 @@ export default async function ContactPage({ params }: PageProps<"/[lang]/contact
   const page = dict.pages.contact;
 
   return (
-    <PageShell lang={lang} headerVariant="overlay" mainClassName="bg-paper text-ink">
+    <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
       <section className="bg-paper px-6 pb-16 pt-28 md:pb-20 md:pt-36">
         <div className="mx-auto max-w-4xl text-center">
           <p className="text-base leading-8 text-ink/65 md:text-lg">{page.description}</p>

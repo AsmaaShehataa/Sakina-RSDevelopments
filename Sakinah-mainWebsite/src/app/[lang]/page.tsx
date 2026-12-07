@@ -7,6 +7,7 @@ import { Partners } from "@/components/Partners";
 import { Projects } from "@/components/Projects";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { PageTransition } from "@/components/PageTransition";
 import { WhySakinah } from "@/components/WhySakinah";
 import { hasLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
@@ -33,6 +34,7 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
         lang={lang}
         labels={{ nav: dict.nav, header: dict.header, brand: dict.brand }}
       />
+      <PageTransition>
       <main>
         <Hero lang={lang} />
         <Intro lang={lang} />
@@ -41,6 +43,7 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
         <Partners lang={lang} />
         <Contact lang={lang} labels={dict.contact} />
       </main>
+      </PageTransition>
       <SiteFooter lang={lang} />
     </>
   );

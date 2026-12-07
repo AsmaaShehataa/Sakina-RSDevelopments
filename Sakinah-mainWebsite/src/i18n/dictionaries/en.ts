@@ -253,9 +253,11 @@ export const en: Dictionary = {
     },
   },
   footer: {
-    about: "Sakinah Developments",
-    sitemap: "SITE MAP",
-    contact: "CONTACT",
+    about: "Sakinah Developments … سَكينـــــة للتطوير العقاري",
+    sitemap: "Sitemap",
+    contact: "Contact",
+    laws: "Legal",
+    joinUs: "Join us",
     privacy: "Privacy Policy",
     terms: "Terms & Conditions",
     copyright: "© 2026 Sakinah Real Estate Development. All rights reserved.",
@@ -386,24 +388,28 @@ export const en: Dictionary = {
     pillars: [
       {
         id: "innovation",
+        englishTitle: "INNOVATION",
         title: "Innovation and Excellence",
         body: "At Sakinah, projects are more than buildings — they are complete experiences that call for innovative minds. Whether you are an engineer, designer, marketer or an expert in any field, you will find challenges that open new horizons and reinforce creativity and innovation.",
         image: "/images/careers/innovation.png",
       },
       {
         id: "diversity",
+        englishTitle: "DIVERSITY",
         title: "Diversity and Harmony",
         body: "We empower every individual, and we believe diversity of backgrounds and experience fuels innovation and creates a more harmonious, richer workplace.",
         image: "/images/careers/diversity.png",
       },
       {
         id: "recognition",
+        englishTitle: "RECOGNITION",
         title: "Appreciation and Encouragement",
         body: "Rewarding achievements and encouraging new ideas, no matter how small.",
         image: "/images/careers/recognition.png",
       },
       {
         id: "growth",
+        englishTitle: "GROWTH",
         title: "Continuous Development",
         body: "Ongoing training and professional support to help you grow your skills and reach your goals.",
         image: "/images/careers/growth.png",

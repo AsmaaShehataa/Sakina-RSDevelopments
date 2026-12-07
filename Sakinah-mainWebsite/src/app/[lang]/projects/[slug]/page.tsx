@@ -53,7 +53,7 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
   const launched = detail.about.length > 0;
 
   return (
-    <PageShell lang={lang} headerVariant="overlay" mainClassName="bg-paper text-ink">
+    <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
       {/* Hero — full-bleed photo + title, matching the live page */}
       <ImageHero image={project.hero} alt={title} className="min-h-[78vh] py-28 md:py-36">
         <div className="max-w-3xl">
