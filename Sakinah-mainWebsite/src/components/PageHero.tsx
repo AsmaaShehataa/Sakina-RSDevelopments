@@ -14,7 +14,7 @@ export function PageHero({
         {eyebrow ? (
           <p className="font-display text-sm tracking-[0.28em] text-accent">{eyebrow}</p>
         ) : null}
-        <h1 className="mt-5 font-display text-4xl text-white md:text-6xl">{title}</h1>
+        <h1 className="text-display mt-5 font-display text-4xl text-white md:text-6xl">{title}</h1>
         {description ? (
           <p className="mx-auto mt-6 max-w-2xl text-base leading-8 text-stone md:text-lg">
             {description}

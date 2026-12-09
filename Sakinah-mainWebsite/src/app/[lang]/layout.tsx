@@ -1,20 +1,22 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Cairo, El_Messiri } from "next/font/google";
+import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { dirOf, hasLocale, locales } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import "../globals.css";
 
-const body = Cairo({
-  variable: "--font-body",
-  subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700"],
+/** English — body / UI (Inter). Arabic uses self-hosted Frutiger LT Arabic. */
+const inter = Inter({
+  variable: "--font-inter",
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
 });
 
-const display = El_Messiri({
-  variable: "--font-display",
-  subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700"],
+/** English — large display / H1 only (Plus Jakarta Sans). */
+const plusJakarta = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
 });
 
 export function generateStaticParams() {
@@ -45,10 +47,12 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
       lang={lang}
       dir={dirOf(lang)}
       data-scroll-behavior="smooth"
-      className={`${body.variable} ${display.variable} h-full antialiased`}
+      className={`${inter.variable} ${plusJakarta.variable} h-full antialiased`}
     >
       {/* Browser extensions (e.g. Grammarly) inject attributes into <body> before hydration. */}
-      <body suppressHydrationWarning className="min-h-full font-body text-mist">{children}</body>
+      <body suppressHydrationWarning className="min-h-full font-body text-mist">
+        {children}
+      </body>
     </html>
   );
 }

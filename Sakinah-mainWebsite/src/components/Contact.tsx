@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { FormEvent, useState } from "react";
+import { Reveal } from "@/components/Reveal";
 import { site, whatsappUrl } from "@/data/site";
 import { localePath, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries";
@@ -52,7 +53,7 @@ export function Contact({
       <div className="absolute inset-0 -z-10 bg-ink/80" />
 
       <div className="mx-auto grid max-w-7xl gap-16 lg:grid-cols-[1fr_1.1fr] lg:gap-20">
-        <div>
+        <Reveal stagger staggerMs={90}>
           <p className="font-display text-sm tracking-[0.28em] text-accent">{labels.eyebrow}</p>
           <div className="mt-5 h-0.5 w-10 bg-accent" />
           <h2 className="mt-8 font-display text-4xl text-white md:text-5xl">{labels.heading}</h2>
@@ -88,8 +89,9 @@ export function Contact({
               </dd>
             </div>
           </dl>
-        </div>
+        </Reveal>
 
+        <Reveal delay={140}>
         <form className="space-y-4" onSubmit={onSubmit}>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
@@ -183,6 +185,7 @@ export function Contact({
             </a>
           </p>
         </form>
+        </Reveal>
       </div>
     </section>
   );

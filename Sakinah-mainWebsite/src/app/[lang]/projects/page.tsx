@@ -4,6 +4,7 @@ import { Contact } from "@/components/Contact";
 import { ImageHero } from "@/components/ImageHero";
 import { PageShell } from "@/components/PageShell";
 import { ProjectsGrid } from "@/components/ProjectsGrid";
+import { Reveal } from "@/components/Reveal";
 import { hasLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { pageMetadata } from "@/i18n/metadata";
@@ -28,18 +29,29 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
 
   return (
     <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
-      <ImageHero image="/images/projects/page-hero.jpg" className="min-h-[60vh] py-24 md:py-32">
-        <div className="mx-auto max-w-3xl text-center">
-          <h1 className="font-display text-4xl text-white md:text-6xl">{page.heading}</h1>
-          <div className="section-rule mt-6" />
-          <p className="mx-auto mt-6 max-w-2xl text-base leading-8 text-white/85 md:text-lg">
+      {/* Match live /projects: entrance veil + rise text + next-section arrow */}
+      <ImageHero
+        image="/images/projects/page-hero.jpg"
+        className="min-h-[100svh]"
+        contentAlign="end"
+        animateBackground
+        scrollHref="#project-list"
+        scrollLabel={dict.hero.scrollDown}
+      >
+        <div className="max-w-2xl text-start">
+          <p className="animate-rise font-display text-base font-normal tracking-wide text-white md:text-lg">
+            {page.eyebrow}
+          </p>
+          <div className="animate-rise-delay mt-4 h-px w-10 bg-accent" />
+          <h1 className="sr-only">{page.heading}</h1>
+          <p className="animate-rise-delay-2 mt-8 font-display text-xl font-normal leading-9 text-white md:text-2xl md:leading-10">
             {page.description}
           </p>
         </div>
       </ImageHero>
 
-      <section className="bg-paper px-6 py-16 md:py-24">
-        <div className="mx-auto max-w-7xl">
+      <section id="project-list" className="scroll-mt-24 bg-paper px-6 py-16 md:py-24">
+        <Reveal className="mx-auto max-w-7xl" delay={80}>
           <ProjectsGrid
             lang={lang}
             tone="light"
@@ -49,7 +61,7 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
               empty: dict.projectsSection.empty,
             }}
           />
-        </div>
+        </Reveal>
       </section>
 
       <Contact lang={lang} labels={dict.contact} />

@@ -12,12 +12,15 @@ export function PageShell({
 }: {
   lang: Locale;
   children: React.ReactNode;
-  headerVariant?: "overlay" | "solid" | "overlay-light";
+  headerVariant?: "overlay" | "solid" | "overlay-light" | "light";
   /** Extra classes on `<main>` (e.g. cream background for project pages). */
   mainClassName?: string;
 }) {
   const dict = getDictionary(lang);
-  const overlay = headerVariant === "overlay" || headerVariant === "overlay-light";
+  const overlay =
+    headerVariant === "overlay" ||
+    headerVariant === "overlay-light" ||
+    headerVariant === "light";
   return (
     <>
       <SiteHeader
@@ -26,7 +29,9 @@ export function PageShell({
         labels={{ nav: dict.nav, header: dict.header, brand: dict.brand }}
       />
       <PageTransition>
-        <main className={`${overlay ? "" : "pt-20 md:pt-24"} ${mainClassName}`.trim()}>
+        <main
+          className={`${overlay && headerVariant !== "light" ? "" : "pt-24 md:pt-32"} ${mainClassName}`.trim()}
+        >
           {children}
         </main>
       </PageTransition>

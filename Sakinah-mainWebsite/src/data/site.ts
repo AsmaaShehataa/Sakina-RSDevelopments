@@ -8,13 +8,15 @@ export const site = {
   email: "hello@sakinahegypt.com",
   /** Official WhatsApp (matches live site + user request). */
   whatsappPhone: "201500001696",
-  whatsapp: "https://api.whatsapp.com/send/?phone=201500001696",
+  whatsapp: "https://wa.me/201500001696",
   blogUrl: "https://sakinahegypt.com/blog",
+  /** Verified against live sakinah.com.eg footer Global Section. */
   social: {
-    facebook: "https://www.facebook.com/SakinahEgypt/",
-    instagram: "https://www.instagram.com/sakinah_eg/",
-    youtube: "https://www.youtube.com/@sakinahegypt",
-    whatsapp: "https://api.whatsapp.com/send/?phone=201500001696",
+    facebook: "https://www.facebook.com/SakinahEgypt",
+    instagram: "https://www.instagram.com/sakinahegypt/",
+    youtube: "https://www.youtube.com/@SakinahDevelopments",
+    linkedin: "https://www.linkedin.com/company/sakinah-developments/",
+    whatsapp: "https://wa.me/201500001696",
   },
   logoWhite:
     "/images/logo-white.png",
@@ -28,9 +30,10 @@ export const site = {
 
 /** Build a WhatsApp chat URL for the official number (optional prefilled message). */
 export function whatsappUrl(text?: string) {
-  const base = `https://api.whatsapp.com/send/?phone=${site.whatsappPhone}&type=phone_number&app_absent=0`;
+  // Same short link as live sakinah.com.eg — avoids api.whatsapp.com deep-link failures when the desktop app is missing.
+  const base = `https://wa.me/${site.whatsappPhone}`;
   if (!text) return base;
-  return `${base}&text=${encodeURIComponent(text)}`;
+  return `${base}?text=${encodeURIComponent(text)}`;
 }
 
 export type NavKey = "home" | "about" | "projects" | "contact" | "careers" | "blog";

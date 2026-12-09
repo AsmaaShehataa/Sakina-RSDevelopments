@@ -1,5 +1,38 @@
 @import "tailwindcss";
 
+/* Live sakinah.com.eg Arabic stack — Frutiger LT Arabic */
+@font-face {
+  font-family: "Frutiger LT Arabic";
+  src: url("/fonts/FrutigerLTArabic-45Light.woff2") format("woff2");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Frutiger LT Arabic";
+  src: url("/fonts/FrutigerLTArabic-55Roman.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Frutiger LT Arabic";
+  src: url("/fonts/FrutigerLTArabic-65Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Frutiger LT Arabic";
+  src: url("/fonts/FrutigerLTArabic-75Black.woff2") format("woff2");
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --ink: #0c0d0f;
   --ink-soft: #1a1c20;
@@ -24,8 +57,41 @@
   --color-navy: var(--navy);
   --color-navy-bright: var(--navy-bright);
   --color-accent: var(--accent);
-  --font-display: var(--font-display), "El Messiri", serif;
-  --font-body: var(--font-body), "Cairo", sans-serif;
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+}
+
+/* Locale typography — Arabic matches live Frutiger; English keeps Inter / Jakarta */
+html[lang="ar"] {
+  --font-body: "Frutiger LT Arabic", sans-serif;
+  --font-display: "Frutiger LT Arabic", sans-serif;
+  /* Frutiger files: 300 / 400 / 700 / 900 only — map mid weights to nearest */
+  --fw-light: 300;
+  --fw-regular: 400;
+  --fw-medium: 400;
+  --fw-semibold: 700;
+  --fw-bold: 700;
+  --fw-extrabold: 900;
+}
+
+html[lang="en"] {
+  --font-body: var(--font-inter), "Inter", sans-serif;
+  --font-display: var(--font-jakarta), "Plus Jakarta Sans", sans-serif;
+  --fw-light: 300;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --fw-extrabold: 800;
+}
+
+:root {
+  --fw-light: 300;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --fw-extrabold: 800;
 }
 
 html {
@@ -106,8 +172,64 @@ body {
   animation: scroll-pulse 2.2s ease-in-out infinite;
 }
 
+/* Live Salient minimal next-section arrow bounce */
+@keyframes scroll-arrow {
+  0%,
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  50% {
+    transform: translate3d(-50%, 10px, 0);
+  }
+}
+
+.animate-scroll-arrow {
+  animation: scroll-arrow 2.5s cubic-bezier(0.55, 0, 0.45, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-scroll-arrow {
+    animation: none;
+  }
+}
+
 .animate-veil {
   animation: veil 2.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Salient-style scroll reveal (reveal-from-bottom + stagger) */
+.reveal {
+  --reveal-delay: 0ms;
+}
+
+.reveal:not(.is-visible),
+.reveal:not(.is-visible) > .reveal-child {
+  opacity: 0;
+  transform: translate3d(0, 36px, 0);
+}
+
+.reveal.is-visible,
+.reveal.is-visible > .reveal-child {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay),
+    transform 0.9s cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay);
+}
+
+.reveal-child {
+  --reveal-delay: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal,
+  .reveal > .reveal-child,
+  .reveal.is-visible,
+  .reveal.is-visible > .reveal-child {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
 }
 
 .section-rule {
@@ -125,6 +247,49 @@ body {
   font-family: var(--font-body);
 }
 
+/* Display / H1 — strong brand presence */
+.text-display,
+h1.font-display {
+  font-weight: var(--fw-bold);
+}
+
+/* Live Arabic display/hero is Frutiger Regular — not Bold/Black */
+html[lang="ar"] .text-display,
+html[lang="ar"] h1.font-display {
+  font-weight: var(--fw-regular);
+}
+
+/* Subheads H2–H4 */
+h2.font-display,
+h3.font-display,
+h4.font-display {
+  font-weight: var(--fw-semibold);
+}
+
+html[lang="ar"] h2.font-display,
+html[lang="ar"] h3.font-display,
+html[lang="ar"] h4.font-display {
+  font-weight: var(--fw-medium);
+}
+
+/* Body defaults */
+p,
+li {
+  font-weight: var(--fw-regular);
+}
+
+/* UI labels, nav, buttons */
+.font-ui,
+nav a,
+button,
+.btn {
+  font-weight: var(--fw-medium);
+}
+
+.font-caption {
+  font-weight: var(--fw-regular);
+}
+
 .status-soon {
   color: #e8c9a0;
   border-color: color-mix(in srgb, #e8c9a0 45%, transparent);
@@ -138,6 +303,23 @@ body {
 .status-sold {
   color: #b0b0b0;
   border-color: color-mix(in srgb, #b0b0b0 45%, transparent);
+}
+
+/* Projects grid — match live Salient overlay: 0.7 veil, lifts only on active/hover.
+   Non-selected cards keep the same shade (they do not go darker). */
+.projects-spotlight .project-card-shade {
+  opacity: 1;
+}
+
+.projects-spotlight .project-card.is-active .project-card-shade,
+.projects-spotlight .project-card:hover .project-card-shade {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .projects-spotlight .project-card-shade {
+    transition: none !important;
+  }
 }
 
 /* Live-style footer brand strip */

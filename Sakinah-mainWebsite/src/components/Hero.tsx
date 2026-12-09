@@ -26,22 +26,23 @@ export function Hero({ lang }: { lang: Locale }) {
         <p className="animate-rise font-display text-sm tracking-[0.35em] text-accent md:text-base">
           {dict.brand.eyebrow}
         </p>
-        <h1 className="animate-rise-delay mt-6 font-display text-4xl font-medium leading-[1.25] text-white sm:text-5xl md:text-7xl">
+        {/* Live sakinah.com.eg hero uses Frutiger LT Arabic Regular (400), not Bold/Black */}
+        <h1 className="animate-rise-delay mt-6 font-display text-5xl font-normal leading-[1.2] text-white sm:text-6xl md:text-8xl">
           {dict.hero.title}
         </h1>
-        <p className="animate-rise-delay-2 mt-8 max-w-2xl text-base leading-8 text-white/75 md:text-lg">
+        <p className="animate-rise-delay-2 mt-8 max-w-2xl text-base font-normal leading-8 text-white/75 md:text-lg">
           {dict.hero.subtitle}
         </p>
         <div className="animate-rise-delay-2 mt-10 flex flex-wrap items-center justify-center gap-4">
           <Link
             href={localePath(lang, "/about")}
-            className="inline-flex min-h-12 items-center justify-center border border-white/35 bg-white/5 px-8 text-sm text-white backdrop-blur-sm transition hover:border-white hover:bg-white hover:text-ink"
+            className="font-ui inline-flex min-h-12 items-center justify-center border border-white/35 bg-white/5 px-8 text-sm text-white backdrop-blur-sm transition hover:border-white hover:bg-white hover:text-ink"
           >
             {dict.hero.ctaAbout}
           </Link>
           <Link
             href={localePath(lang, "/projects")}
-            className="inline-flex min-h-12 items-center justify-center px-6 text-sm text-white/80 underline-offset-8 transition hover:text-white hover:underline"
+            className="font-ui inline-flex min-h-12 items-center justify-center px-6 text-sm text-white/80 underline-offset-8 transition hover:text-white hover:underline"
           >
             {dict.hero.ctaProjects}
           </Link>

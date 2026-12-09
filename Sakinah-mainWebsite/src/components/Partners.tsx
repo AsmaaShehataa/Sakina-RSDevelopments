@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { Reveal } from "@/components/Reveal";
 import { partners } from "@/data/site";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
@@ -25,7 +26,7 @@ export function Partners({
       }`}
     >
       <div className="mx-auto max-w-7xl">
-        <div className="mx-auto max-w-2xl text-center">
+        <Reveal className="mx-auto max-w-2xl text-center" stagger staggerMs={90}>
           <p className="font-display text-sm tracking-[0.28em] text-accent">
             <span aria-hidden="true">━ </span>
             {eyebrow ?? dict.partners.eyebrow}
@@ -37,24 +38,28 @@ export function Partners({
           >
             {heading ?? dict.partners.heading}
           </p>
-        </div>
+        </Reveal>
 
-        <div className="mt-14 flex flex-wrap items-center justify-center gap-10 md:gap-14">
+        <Reveal
+          className="mt-14 flex flex-wrap items-center justify-center gap-10 md:gap-14"
+          stagger
+          staggerMs={70}
+          delay={80}
+        >
           {partners.map((partner) => (
-            <div
-              key={partner.name}
-              className="relative h-12 w-28 opacity-70 grayscale transition hover:opacity-100 hover:grayscale-0 md:h-14 md:w-32"
-            >
-              <Image
-                src={partner.src}
-                alt={partner.name}
-                fill
-                className="object-contain"
-                sizes="128px"
-              />
+            <div key={partner.name}>
+              <div className="relative h-12 w-28 opacity-70 grayscale transition hover:opacity-100 hover:grayscale-0 md:h-14 md:w-32">
+                <Image
+                  src={partner.src}
+                  alt={partner.name}
+                  fill
+                  className="object-contain"
+                  sizes="128px"
+                />
+              </div>
             </div>
           ))}
-        </div>
+        </Reveal>
       </div>
     </section>
   );
