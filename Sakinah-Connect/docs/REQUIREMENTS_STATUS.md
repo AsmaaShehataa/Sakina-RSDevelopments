@@ -1,6 +1,6 @@
 # Requirements completion report
 
-Generated: 2026-12-03T09:52:54.386Z
+Generated: 2026-12-07T10:04:40.113Z
 
 - [x] **23.1 department membership alone does not expose projects** (P1, done) — visibleProjectsSql / project_members gate
 - [x] **23.2 Project A cannot discover Project B** (P1, done) — list/search/get gated by membership

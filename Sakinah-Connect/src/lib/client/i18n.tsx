@@ -7,10 +7,12 @@ import { todayAr, todayEn } from "./dict/today";
 import { settingsAr, settingsEn } from "./dict/settings";
 import { navAr, navEn } from "./dict/nav";
 import { sparksAr, sparksEn } from "./dict/sparks";
+import { channelsAr, channelsEn } from "./dict/channels";
+import { notificationsAr, notificationsEn } from "./dict/notifications";
 import { memberWorkflowAr, memberWorkflowEn } from "./dict/team-space-member";
 
 export type Lang = "en" | "ar";
-const dicts: Record<Lang, Record<string, string>> = { en: { ...en, ...teamSpaceEn, ...todayEn, ...settingsEn, ...navEn, ...sparksEn, ...memberWorkflowEn }, ar: { ...ar, ...teamSpaceAr, ...todayAr, ...settingsAr, ...navAr, ...sparksAr, ...memberWorkflowAr } };
+const dicts: Record<Lang, Record<string, string>> = { en: { ...en, ...teamSpaceEn, ...todayEn, ...settingsEn, ...navEn, ...sparksEn, ...channelsEn, ...notificationsEn, ...memberWorkflowEn }, ar: { ...ar, ...teamSpaceAr, ...todayAr, ...settingsAr, ...navAr, ...sparksAr, ...channelsAr, ...notificationsAr, ...memberWorkflowAr } };
 
 type I18n = { lang: Lang; dir: "ltr" | "rtl"; t: (key: string, vars?: Record<string, string | number>) => string; setLang: (l: Lang) => void };
 const Ctx = createContext<I18n>({ lang: "en", dir: "ltr", t: (k) => k, setLang: () => {} });

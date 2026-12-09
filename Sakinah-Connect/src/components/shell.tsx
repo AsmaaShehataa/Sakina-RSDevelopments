@@ -2,13 +2,13 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlarmClock, Bell, Building2, CalendarDays, CheckSquare, ChevronRight, FolderKanban, FolderLock, Globe, ListChecks, LogOut, NotebookPen, Presentation, Search, Settings as SettingsIcon, Sparkles, Sun, Timer, User, Users, X } from "lucide-react";
+import { AlarmClock, Bell, Building2, CalendarDays, CheckSquare, ChevronRight, FolderKanban, FolderLock, Globe, Hash, ListChecks, LogOut, Menu as MenuIcon, NotebookPen, Presentation, Search, Settings as SettingsIcon, Sparkles, Sun, Timer, User, Users, X } from "lucide-react";
 import { useT } from "@/lib/client/i18n";
 import { api, get, post, useApi, useDebounced, invalidateAll } from "@/lib/client/api";
 import { Avatar, Menu, Spinner, StageChip } from "./ui";
 import { useSession, useToast } from "./providers";
 import { fmtTime } from "@/lib/shared/format";
-import { notificationHref, notificationKindKey } from "@/lib/client/notifications";
+import { notificationHref, notificationKindKey, notificationTitle } from "@/lib/client/notifications";
 import { TaskPanelHost } from "./task-panel";
 
 // ------------------------------------------------------------------ breadcrumbs
@@ -191,7 +191,7 @@ function Bell_() {
                   <span className="chip gray bell-kind">{t(`notifications.kind.${notificationKindKey(n.kind)}`)}</span>
                   {!n.seen_at && <span className="bell-unread-dot" aria-hidden />}
                 </div>
-                <span className="small bell-title">{n.title}</span>
+                <span className="small bell-title">{notificationTitle(n, t)}</span>
                 <span className="muted tiny">
                   {[n.actor_name, fmtTime(n.created_at, lang, session?.workspace.timezone)].filter(Boolean).join(" · ")}
                 </span>
@@ -233,6 +233,7 @@ const MY_SPACE_NAV = [
 const TEAM_SPACE_NAV = [
   { href: "/team-space", key: "nav.teams_workflow", icon: Users },
   { href: "/team-space/sparks", key: "nav.sparks", icon: Sparkles },
+  { href: "/team-space/channels", key: "nav.channels", icon: Hash },
 ];
 
 const MY_TASKS_SUBNAV = [
@@ -284,7 +285,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const focusPersonal = searchParams.get("focus") === "personal";
 
   const sidebar = (
-    <aside className={`sidebar${drawer ? " open" : ""}`} aria-label="Main">
+    <aside id="app-sidebar" className={`sidebar${drawer ? " open" : ""}`} aria-label="Main">
       <div className="brand">
         <Logo />
         <div className="brand-name">{session?.workspace.name ?? "Sakinah Connect"}</div>
@@ -393,6 +394,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
         <div className="main">
           <header className="header">
+            <button
+              type="button"
+              className="icon-btn only-mobile"
+              onClick={() => setDrawer(true)}
+              aria-label={t("nav.menu")}
+              aria-expanded={drawer}
+              aria-controls="app-sidebar"
+            >
+              <MenuIcon size={18} />
+            </button>
             <div className="header-trail">
               <div className="header-brand">{session?.workspace.name ?? "Sakinah Connect"}</div>
               <nav className="crumbs" aria-label="Breadcrumb">

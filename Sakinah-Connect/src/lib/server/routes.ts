@@ -33,6 +33,7 @@ import * as mySpace from "./services/my-space";
 import * as planner from "./services/planner";
 import * as teamSpace from "./services/team-space";
 import * as sparks from "./services/sparks";
+import * as channels from "./services/channels";
 import { isPreviewable, LIMITS } from "../shared/constants";
 import fs from "node:fs";
 
@@ -535,3 +536,21 @@ route("PATCH", "/sparks/:id", async ({ actor, params, json }) => sparks.updateSp
 route("DELETE", "/sparks/:id", async ({ actor, params }) => sparks.deleteSpark(actor, params.id));
 route("POST", "/sparks/:id/vote", async ({ actor, params }) => sparks.voteSpark(actor, params.id, true));
 route("DELETE", "/sparks/:id/vote", async ({ actor, params }) => sparks.voteSpark(actor, params.id, false));
+
+// ------------------------------------------------------------------ channels (Team Space chat)
+route("GET", "/channels", async ({ actor }) => channels.listChannels(actor));
+route("GET", "/channels/stream", async ({ actor, req }) => channels.openStream(actor, req.signal));
+route("POST", "/channels", async ({ actor, json }) => channels.createChannel(actor, await json()));
+route("PATCH", "/channels/:id", async ({ actor, params, json }) => channels.updateChannel(actor, params.id, await json()));
+route("DELETE", "/channels/:id", async ({ actor, params }) => channels.archiveChannel(actor, params.id));
+route("POST", "/channels/:id/members", async ({ actor, params, json }) => channels.addChannelMembers(actor, params.id, await json()));
+route("DELETE", "/channels/:id/members", async ({ actor, params, json }) => channels.removeChannelMembers(actor, params.id, await json()));
+route("POST", "/channels/:id/mute", async ({ actor, params, json }) => channels.muteChannel(actor, params.id, await json()));
+route("GET", "/channels/:id/messages", async ({ actor, params, query }) => channels.listMessages(actor, params.id, { parent: query.get("parent") }));
+route("POST", "/channels/:id/messages", async ({ actor, params, json }) => channels.postMessage(actor, params.id, await json()));
+route("POST", "/channels/:id/read", async ({ actor, params }) => channels.markRead(actor, params.id));
+route("POST", "/dms", async ({ actor, json }) => channels.openDm(actor, await json()));
+route("PATCH", "/messages/:id", async ({ actor, params, json }) => channels.editMessage(actor, params.id, await json()));
+route("DELETE", "/messages/:id", async ({ actor, params }) => channels.deleteMessage(actor, params.id));
+route("POST", "/messages/:id/reactions", async ({ actor, params, json }) => channels.react(actor, params.id, await json(), true));
+route("DELETE", "/messages/:id/reactions", async ({ actor, params, query }) => channels.react(actor, params.id, { emoji: query.get("emoji") ?? "" }, false));

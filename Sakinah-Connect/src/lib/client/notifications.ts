@@ -35,6 +35,14 @@ export function notificationHref(n: NotifItem): string {
   }
   if (n.project_id) return `/projects/${n.project_id}`;
   if (n.kind === "project_request" || n.kind === "project_request_decision") return n.sprint_id ? `/sprints/${n.sprint_id}` : "/sprints";
+  const channelId = typeof n.payload?.channel_id === "string" ? n.payload.channel_id : "";
+  if (channelId) {
+    const q = new URLSearchParams();
+    q.set("c", channelId);
+    if (typeof n.payload?.message_id === "string") q.set("m", n.payload.message_id);
+    if (typeof n.payload?.parent_id === "string" && n.payload.parent_id) q.set("thread", n.payload.parent_id);
+    return `/team-space/channels?${q.toString()}`;
+  }
   return "/notifications";
 }
 
@@ -44,6 +52,8 @@ export function notificationKindKey(kind: string): string {
     assigned: "assigned",
     comment: "comment",
     mention: "mention",
+    channel_mention: "mention",
+    channel_post: "post",
     blocker_resolved: "blocker",
     project_request: "project_request",
     project_request_decision: "project_request",
@@ -56,4 +66,13 @@ export function notificationKindKey(kind: string): string {
     password_reset_request: "access",
   };
   return map[kind] ?? "other";
+}
+
+/** Localised title for channel post / mention notifications; other kinds keep the stored title. */
+export function notificationTitle(n: NotifItem, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  const author = (typeof n.payload?.author_name === "string" && n.payload.author_name) || n.actor_name || "";
+  const channel = typeof n.payload?.channel_name === "string" ? n.payload.channel_name : "";
+  if (n.kind === "channel_post" && author && channel) return t("ch.notif.posted", { author, channel });
+  if (n.kind === "channel_mention" && author && channel) return t("ch.notif.mentioned", { author, channel });
+  return n.title;
 }

@@ -5,7 +5,7 @@ import { Bell } from "lucide-react";
 import { post, useApi, invalidateAll } from "@/lib/client/api";
 import { useT } from "@/lib/client/i18n";
 import { fmtTime } from "@/lib/shared/format";
-import { notificationHref, notificationKindKey, type NotifItem } from "@/lib/client/notifications";
+import { notificationHref, notificationKindKey, notificationTitle, type NotifItem } from "@/lib/client/notifications";
 import { useCrumbs } from "@/components/shell";
 import { useSession, useToast } from "@/components/providers";
 import { Empty, ErrorState, Spinner, Tabs } from "@/components/ui";
@@ -109,7 +109,7 @@ export default function NotificationsPage() {
                 {n.project_name && <span className="muted tiny ellipsis">{n.project_name}</span>}
                 {n.sprint_name && <span className="muted tiny ellipsis">{n.sprint_name}</span>}
               </div>
-              <div className="notif-title">{n.title}</div>
+              <div className="notif-title">{notificationTitle(n, t)}</div>
               <div className="muted tiny">
                 {[n.actor_name, fmtTime(n.created_at, lang, tz)].filter(Boolean).join(" · ")}
               </div>

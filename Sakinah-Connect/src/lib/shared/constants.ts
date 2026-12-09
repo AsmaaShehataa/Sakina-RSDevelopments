@@ -151,5 +151,7 @@ export const NOTIFICATION_KINDS = [
   "event_reminder",
   "event_changed",
   "password_reset_request",
+  "channel_post",
+  "channel_mention",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
