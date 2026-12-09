@@ -33,20 +33,20 @@ export default async function CareersPage({ params }: PageProps<"/[lang]/careers
     <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
       <ImageHero image="/images/careers/hero.jpg" className="min-h-[55vh] py-28 md:py-36">
         <div className="mx-auto max-w-3xl text-center">
-          <h1 className="font-display text-5xl text-white md:text-7xl">{page.heading}</h1>
+          <h1 className="type-h1 text-white">{page.heading}</h1>
           <div className="section-rule mt-6" />
-          <p className="mt-6 text-base text-white/85 md:text-lg">{page.tagline}</p>
+          <p className="mt-6 type-lead text-white/85">{page.tagline}</p>
         </div>
       </ImageHero>
 
       <section className="bg-paper px-6 py-20 md:py-28">
         <div className="mx-auto max-w-7xl">
           <div className="mx-auto max-w-3xl text-center md:text-start">
-            <p className="font-display text-sm tracking-[0.2em] text-accent">
+            <p className="type-eyebrow text-accent">
               <span aria-hidden="true">━━ </span>
               {page.workEyebrow}
             </p>
-            <p className="mt-8 text-base leading-8 text-ink/75 md:text-lg">{careers.body}</p>
+            <p className="mt-8 type-body-lg text-ink/75">{careers.body}</p>
           </div>
 
           <CareersPillars pillars={careers.pillars} />
@@ -63,8 +63,8 @@ export default async function CareersPage({ params }: PageProps<"/[lang]/careers
         />
         <div className="absolute inset-0 -z-10 bg-ink/75" />
         <div className="mx-auto max-w-3xl text-center">
-          <h2 className="font-display text-3xl text-white md:text-5xl">{page.applyHeading}</h2>
-          <p className="mt-5 text-base text-white/75">{page.applyBody}</p>
+          <h2 className="type-h2 text-white">{page.applyHeading}</h2>
+          <p className="mt-5 type-body text-white/75">{page.applyBody}</p>
           <CareersForm lang={lang} labels={page} />
         </div>
       </section>

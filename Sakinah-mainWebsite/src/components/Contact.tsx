@@ -50,16 +50,16 @@ export function Contact({
         className="-z-20 object-cover"
         sizes="100vw"
       />
-      <div className="absolute inset-0 -z-10 bg-ink/80" />
+      <div className="absolute inset-0 -z-10 bg-black/50" />
 
       <div className="mx-auto grid max-w-7xl gap-16 lg:grid-cols-[1fr_1.1fr] lg:gap-20">
         <Reveal stagger staggerMs={90}>
-          <p className="font-display text-sm tracking-[0.28em] text-accent">{labels.eyebrow}</p>
+          <p className="type-eyebrow text-accent">{labels.eyebrow}</p>
           <div className="mt-5 h-0.5 w-10 bg-accent" />
-          <h2 className="mt-8 font-display text-4xl text-white md:text-5xl">{labels.heading}</h2>
-          <p className="mt-5 max-w-md text-base leading-8 text-white/75">{labels.body}</p>
+          <h2 className="mt-8 type-h2 text-white">{labels.heading}</h2>
+          <p className="mt-5 max-w-md type-body leading-8 text-white/75">{labels.body}</p>
 
-          <dl className="mt-12 space-y-8 text-sm">
+          <dl className="mt-12 space-y-8 type-small">
             <div>
               <dt className="text-white/45">{labels.labels.headquarters}</dt>
               <dd className="mt-2 text-white">{labels.address}</dd>
@@ -99,7 +99,7 @@ export function Contact({
               <input
                 name="lastName"
                 placeholder={form.lastName}
-                className="min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
+                className="min-h-12 w-full border border-white/25 bg-white/5 px-4 type-small text-white outline-none transition placeholder:text-white/45 focus:border-accent"
               />
             </label>
             <label className="block">
@@ -107,7 +107,7 @@ export function Contact({
               <input
                 name="firstName"
                 placeholder={form.firstName}
-                className="min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
+                className="min-h-12 w-full border border-white/25 bg-white/5 px-4 type-small text-white outline-none transition placeholder:text-white/45 focus:border-accent"
               />
             </label>
           </div>
@@ -117,7 +117,7 @@ export function Contact({
               type="email"
               name="email"
               placeholder={form.email}
-              className="min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
+              className="min-h-12 w-full border border-white/25 bg-white/5 px-4 type-small text-white outline-none transition placeholder:text-white/45 focus:border-accent"
             />
           </label>
           <label className="block">
@@ -125,7 +125,7 @@ export function Contact({
             <input
               name="phone"
               placeholder={form.phone}
-              className="min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
+              className="min-h-12 w-full border border-white/25 bg-white/5 px-4 type-small text-white outline-none transition placeholder:text-white/45 focus:border-accent"
               dir="ltr"
             />
           </label>
@@ -135,7 +135,7 @@ export function Contact({
               name="type"
               defaultValue=""
               required
-              className="min-h-12 w-full border border-white/25 bg-ink/80 px-4 text-sm text-white outline-none transition focus:border-accent"
+              className="min-h-12 w-full border border-white/25 bg-ink/80 px-4 type-small text-white outline-none transition focus:border-accent"
             >
               <option value="" disabled>
                 {form.inquiryType}
@@ -154,14 +154,14 @@ export function Contact({
               rows={5}
               required
               placeholder={form.messagePlaceholder}
-              className="w-full border border-white/25 bg-white/5 px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
+              className="w-full border border-white/25 bg-white/5 px-4 py-3 type-small text-white outline-none transition placeholder:text-white/45 focus:border-accent"
             />
           </label>
           <div className="flex flex-wrap items-center gap-4 pt-2">
             <button
               type="submit"
               disabled={sending}
-              className="inline-flex min-h-12 items-center justify-center bg-white px-8 text-sm text-ink transition hover:bg-accent disabled:opacity-60"
+              className="inline-flex min-h-12 items-center justify-center bg-white px-8 type-ui text-ink transition hover:bg-accent disabled:opacity-60"
             >
               {form.submit}
             </button>
@@ -169,12 +169,12 @@ export function Contact({
               href={whatsappUrl()}
               target="_blank"
               rel="noreferrer"
-              className="text-sm text-white/80 underline-offset-4 transition hover:text-white hover:underline"
+              className="type-ui text-white/80 underline-offset-4 transition hover:text-white hover:underline"
             >
               {form.whatsapp}
             </a>
           </div>
-          <p className="pt-2 text-xs leading-6 text-white/50">
+          <p className="pt-2 type-caption leading-6 text-white/50">
             {form.consentBefore}{" "}
             <a href={privacyHref} className="underline underline-offset-2 hover:text-white">
               {form.privacy}

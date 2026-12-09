@@ -12,11 +12,11 @@ export function PageHero({
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(196,165,116,0.12),transparent_55%)]" />
       <div className="relative mx-auto max-w-4xl text-center">
         {eyebrow ? (
-          <p className="font-display text-sm tracking-[0.28em] text-accent">{eyebrow}</p>
+          <p className="type-eyebrow text-accent">{eyebrow}</p>
         ) : null}
-        <h1 className="text-display mt-5 font-display text-4xl text-white md:text-6xl">{title}</h1>
+        <h1 className="mt-5 type-h1 text-white">{title}</h1>
         {description ? (
-          <p className="mx-auto mt-6 max-w-2xl text-base leading-8 text-stone md:text-lg">
+          <p className="mx-auto mt-6 max-w-2xl type-lead leading-8 text-stone">
             {description}
           </p>
         ) : null}

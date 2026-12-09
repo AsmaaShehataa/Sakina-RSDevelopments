@@ -50,26 +50,33 @@ export const nav: Array<{ key: NavKey; href: string; external?: boolean }> = [
 export { projectList as projects } from "./projects";
 export type { ProjectId, ProjectTone } from "./projects";
 
+/** Order matches https://sakinah.com.eg clients row. */
 export const partners = [
   {
     name: "ABB",
     src: "/images/partners/abb.png",
   },
   {
+    name: "Elsewedy Cables",
+    src: "/images/partners/elsewedy.png",
+    /** Near-black mark; light silhouette for dark-section contrast. */
+    srcOnDark: "/images/partners/elsewedy-light.png",
+  },
+  {
     name: "Jotun",
     src: "/images/partners/jotun.png",
   },
   {
-    name: "Cleopatra",
+    name: "Baenninger",
+    src: "/images/partners/baenninger.png",
+  },
+  {
+    name: "Ceramica Cleopatra",
     src: "/images/partners/cleopatra.png",
   },
   {
     name: "Schneider Electric",
     src: "/images/partners/schneider-electric.png",
-  },
-  {
-    name: "Baenninger",
-    src: "/images/partners/baenninger.png",
   },
 ] as const;
 

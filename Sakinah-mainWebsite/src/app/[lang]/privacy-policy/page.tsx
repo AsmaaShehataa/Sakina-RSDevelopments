@@ -32,8 +32,8 @@ export default async function PrivacyPolicyPage({
         <div className="mx-auto max-w-3xl space-y-10">
           {privacySections.map((section) => (
             <article key={section.title}>
-              <h2 className="font-display text-2xl text-white">{section.title}</h2>
-              <p className="mt-4 text-base leading-8 text-stone">{section.body}</p>
+              <h2 className="type-h3 text-white">{section.title}</h2>
+              <p className="mt-4 type-body leading-8 text-stone">{section.body}</p>
             </article>
           ))}
         </div>

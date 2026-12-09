@@ -30,6 +30,44 @@ type Props = {
   variant?: "overlay" | "solid" | "overlay-light" | "light";
 };
 
+function MenuToggle({
+  open,
+  onToggle,
+  labels,
+  className = "",
+}: {
+  open: boolean;
+  onToggle: () => void;
+  labels: Dictionary["header"];
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={`flex h-11 w-11 shrink-0 items-center justify-center ${className}`}
+      aria-expanded={open}
+      aria-controls="off-canvas-menu"
+      aria-label={open ? labels.closeMenu : labels.openMenu}
+      onClick={onToggle}
+    >
+      <span className="sr-only">{labels.menu}</span>
+      <span className="flex w-6 flex-col gap-1.5">
+        <span
+          className={`h-px w-full bg-current transition duration-300 ${
+            open ? "translate-y-[7px] rotate-45" : ""
+          }`}
+        />
+        <span className={`h-px w-full bg-current transition duration-300 ${open ? "opacity-0" : ""}`} />
+        <span
+          className={`h-px w-full bg-current transition duration-300 ${
+            open ? "-translate-y-[7px] -rotate-45" : ""
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
 export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -78,8 +116,8 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
   }
 
   const linkClass = light
-    ? "whitespace-nowrap text-sm text-ink/70 transition hover:text-ink"
-    : "whitespace-nowrap text-sm text-white/75 transition hover:text-white";
+    ? "whitespace-nowrap type-ui text-ink/70 transition hover:text-ink"
+    : "whitespace-nowrap type-ui text-white/75 transition hover:text-white";
 
   const switcher = (className: string) => (
     <Link
@@ -95,36 +133,6 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
     </Link>
   );
 
-  function MenuToggle({ className = "" }: { className?: string }) {
-    return (
-      <button
-        type="button"
-        className={`flex h-11 w-11 shrink-0 items-center justify-center ${className}`}
-        aria-expanded={open}
-        aria-controls="off-canvas-menu"
-        aria-label={open ? labels.header.closeMenu : labels.header.openMenu}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="sr-only">{labels.header.menu}</span>
-        <span className="flex w-6 flex-col gap-1.5">
-          <span
-            className={`h-px w-full bg-current transition duration-300 ${
-              open ? "translate-y-[7px] rotate-45" : ""
-            }`}
-          />
-          <span
-            className={`h-px w-full bg-current transition duration-300 ${open ? "opacity-0" : ""}`}
-          />
-          <span
-            className={`h-px w-full bg-current transition duration-300 ${
-              open ? "-translate-y-[7px] -rotate-45" : ""
-            }`}
-          />
-        </span>
-      </button>
-    );
-  }
-
   return (
     <>
       <header
@@ -138,7 +146,7 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
               : "border-b border-transparent bg-transparent text-white"
         }`}
       >
-        <div className="mx-auto flex h-24 max-w-7xl items-center gap-6 px-5 md:h-32 md:gap-10 md:px-8 lg:gap-14">
+        <div className="mx-auto flex h-24 w-full items-center gap-6 px-5 md:h-32 md:gap-10 md:px-8 lg:gap-14 lg:px-[70px]">
           <Link
             href={localePath(lang, "/")}
             className="relative z-50 shrink-0"
@@ -210,11 +218,11 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
             </div>
             {switcher(
               light
-                ? "inline-flex min-h-9 items-center border border-ink/20 px-4 text-xs text-ink/80 transition hover:border-accent hover:text-accent"
-                : "inline-flex min-h-9 items-center border border-white/25 px-4 text-xs text-white/85 transition hover:border-accent hover:text-accent",
+                ? "inline-flex min-h-9 items-center border border-ink/20 px-4 type-label text-ink/80 transition hover:border-accent hover:text-accent"
+                : "inline-flex min-h-9 items-center border border-white/25 px-4 type-label text-white/85 transition hover:border-accent hover:text-accent",
             )}
             <div className={`lg:hidden ${light ? "text-ink" : "text-white"}`}>
-              <MenuToggle />
+              <MenuToggle open={open} onToggle={() => setOpen((v) => !v)} labels={labels.header} />
             </div>
           </div>
         </div>
@@ -251,7 +259,7 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
           }`}
         >
           <div className="flex items-center justify-end px-5 pt-5">
-            <MenuToggle className="text-white" />
+            <MenuToggle open={open} onToggle={() => setOpen((v) => !v)} labels={labels.header} className="text-white" />
           </div>
 
           <nav
@@ -267,10 +275,10 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
               }`;
               const content = (
                 <span className="inline-flex flex-row-reverse items-baseline gap-4">
-                  <span className="font-ui text-[11px] tracking-[0.22em] text-white/30" dir="ltr">
+                  <span className="type-caption tracking-[0.22em] text-white/30" dir="ltr">
                     {n}
                   </span>
-                  <span className="font-display text-[1.65rem] leading-none">{labels.nav[item.key]}</span>
+                  <span className="type-nav-lg leading-none">{labels.nav[item.key]}</span>
                 </span>
               );
               return item.external ? (

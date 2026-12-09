@@ -30,10 +30,10 @@ export function SiteFooter({ lang }: { lang: Locale }) {
     { href: site.social.youtube, label: "YouTube", Icon: IconYouTube },
   ] as const;
 
-  const labelClass = "text-[13px] font-medium text-white/55";
-  const valueClass = "mt-2 text-[15px] leading-7 text-white";
-  const linkClass = "text-[15px] text-white transition hover:text-accent";
-  const headingClass = "text-[15px] font-semibold text-white";
+  const labelClass = "type-label text-white/55";
+  const valueClass = "mt-2 type-body text-white";
+  const linkClass = "type-body text-white transition hover:text-accent";
+  const headingClass = "type-h4 text-white";
 
   return (
     <footer className="bg-[#212224] text-white">
@@ -74,7 +74,7 @@ export function SiteFooter({ lang }: { lang: Locale }) {
                 <span className={labelClass}>{dict.contact.labels.phone}</span>
                 <a
                   href={site.phoneHref}
-                  className="text-[15px] text-white transition hover:text-accent"
+                  className="type-body text-white transition hover:text-accent"
                   dir="ltr"
                 >
                   {site.phone}
@@ -84,7 +84,7 @@ export function SiteFooter({ lang }: { lang: Locale }) {
                 <span className={labelClass}>{dict.contact.labels.email}</span>
                 <a
                   href={`mailto:${site.email}`}
-                  className="text-[15px] text-white transition hover:text-accent"
+                  className="type-body text-white transition hover:text-accent"
                   dir="ltr"
                 >
                   {site.email}
@@ -148,7 +148,7 @@ export function SiteFooter({ lang }: { lang: Locale }) {
         </div>
 
         <div className="mt-14 flex flex-col items-center justify-between gap-8 border-t border-white/15 pt-8 md:flex-row">
-          <p className="text-xs text-white/50">{dict.footer.copyright}</p>
+          <p className="type-caption text-white/50">{dict.footer.copyright}</p>
           <div dir="ltr" className="flex flex-wrap items-center justify-center gap-5 md:gap-7">
             {socials.map(({ href, label, Icon }) => (
               <a

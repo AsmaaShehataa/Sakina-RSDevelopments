@@ -3,7 +3,10 @@
 import Image from "next/image";
 import { useState } from "react";
 
-/** Unit-model tabs (e.g. A / B / C / D) — each tab shows one floor-plan image. */
+/**
+ * Unit-model tabs (e.g. G-R / G-L / T-R / T-L).
+ * Light tone matches live sakinah.com.eg: beige band + black/grey segmented control.
+ */
 export function ModelTabs({
   tabs,
   tone = "dark",
@@ -15,45 +18,75 @@ export function ModelTabs({
   const current = tabs[active];
   const light = tone === "light";
 
+  const tablist = (
+    <div
+      role="tablist"
+      className={
+        light
+          ? "inline-flex items-stretch justify-center"
+          : "flex flex-wrap items-center justify-center gap-3"
+      }
+    >
+      {tabs.map((tab, i) => (
+        <button
+          key={tab.label}
+          type="button"
+          role="tab"
+          aria-selected={active === i}
+          onClick={() => setActive(i)}
+          dir="ltr"
+          className={
+            light
+              ? `min-h-10 min-w-[4.5rem] px-5 type-ui transition ${
+                  active === i
+                    ? "bg-ink text-white"
+                    : "bg-black/15 text-[#888] hover:bg-black/25 hover:text-ink/70"
+                }`
+              : `min-h-10 min-w-24 border px-6 type-ui transition ${
+                  active === i
+                    ? "border-accent bg-accent/10 text-accent"
+                    : "border-white/15 text-white/70 hover:border-white/40 hover:text-white"
+                }`
+          }
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const panel = (
+    <div
+      role="tabpanel"
+      className={`relative mx-auto aspect-[16/10] w-full max-w-5xl overflow-hidden ${
+        light ? "bg-paper" : "bg-ink"
+      }`}
+    >
+      <Image
+        key={current.image}
+        src={current.image}
+        alt={current.alt}
+        fill
+        className="object-contain"
+        sizes="(max-width: 1024px) 100vw, 1024px"
+      />
+    </div>
+  );
+
+  if (light) {
+    return (
+      <div>
+        {/* Live row bg ≈ #d8d2c4 */}
+        <div className="flex justify-center bg-[#d8d2c4] px-6 py-5 md:py-6">{tablist}</div>
+        <div className="bg-paper px-6 py-10 md:py-14">{panel}</div>
+      </div>
+    );
+  }
+
   return (
     <div>
-      <div role="tablist" className="flex flex-wrap items-center justify-center gap-3">
-        {tabs.map((tab, i) => (
-          <button
-            key={tab.label}
-            type="button"
-            role="tab"
-            aria-selected={active === i}
-            onClick={() => setActive(i)}
-            dir="ltr"
-            className={`min-h-10 min-w-24 border px-6 text-sm transition ${
-              active === i
-                ? "border-accent bg-accent/10 text-accent"
-                : light
-                  ? "border-ink/15 text-ink/60 hover:border-ink/40 hover:text-ink"
-                  : "border-white/15 text-white/70 hover:border-white/40 hover:text-white"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      <div
-        role="tabpanel"
-        className={`relative mx-auto mt-10 aspect-[16/10] w-full max-w-5xl overflow-hidden ${
-          light ? "bg-white" : "bg-ink"
-        }`}
-      >
-        <Image
-          key={current.image}
-          src={current.image}
-          alt={current.alt}
-          fill
-          className="object-contain"
-          sizes="(max-width: 1024px) 100vw, 1024px"
-        />
-      </div>
+      {tablist}
+      <div className="mt-10">{panel}</div>
     </div>
   );
 }

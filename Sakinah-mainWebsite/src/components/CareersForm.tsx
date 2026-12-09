@@ -40,7 +40,7 @@ export function CareersForm({
   }
 
   const field =
-    "min-h-12 w-full border border-white/25 bg-white/5 px-4 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent";
+    "min-h-12 w-full border border-white/25 bg-white/5 px-4 type-small text-white outline-none transition placeholder:text-white/45 focus:border-accent";
 
   return (
     <form className="mx-auto mt-10 max-w-xl space-y-4" onSubmit={onSubmit}>
@@ -69,12 +69,12 @@ export function CareersForm({
         <input name="experience" placeholder={form.experience} className={field} />
       </label>
       <label className="block">
-        <span className="mb-2 block text-sm text-white/70">{form.cv}</span>
+        <span className="mb-2 block type-small text-white/70">{form.cv}</span>
         <input
           type="file"
           name="cv"
           accept=".pdf,.doc,.docx"
-          className="w-full text-sm text-white/80 file:me-4 file:border-0 file:bg-white file:px-4 file:py-2 file:text-sm file:text-ink"
+          className="w-full type-small text-white/80 file:me-4 file:border-0 file:bg-white file:px-4 file:py-2 file:text-[length:var(--text-small)] file:text-ink"
         />
       </label>
       <label className="block">
@@ -83,17 +83,17 @@ export function CareersForm({
           name="additional"
           rows={4}
           placeholder={form.additional}
-          className="w-full border border-white/25 bg-white/5 px-4 py-3 text-sm text-white outline-none transition placeholder:text-white/45 focus:border-accent"
+          className="w-full border border-white/25 bg-white/5 px-4 py-3 type-small text-white outline-none transition placeholder:text-white/45 focus:border-accent"
         />
       </label>
       <button
         type="submit"
         disabled={sending}
-        className="inline-flex min-h-12 items-center justify-center bg-white px-10 text-sm text-ink transition hover:bg-accent disabled:opacity-60"
+        className="inline-flex min-h-12 items-center justify-center bg-white px-10 type-ui text-ink transition hover:bg-accent disabled:opacity-60"
       >
         {form.submit}
       </button>
-      <p className="text-xs leading-6 text-white/55">
+      <p className="type-caption leading-6 text-white/55">
         {form.consentBefore}{" "}
         <a
           href={localePath(lang, "/privacy-policy")}
@@ -109,7 +109,7 @@ export function CareersForm({
           {form.terms}
         </a>
       </p>
-      <p className="text-xs leading-6 text-white/45">{form.cvNote}</p>
+      <p className="type-caption leading-6 text-white/45">{form.cvNote}</p>
     </form>
   );
 }

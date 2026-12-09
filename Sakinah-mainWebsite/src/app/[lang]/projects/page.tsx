@@ -39,12 +39,12 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
         scrollLabel={dict.hero.scrollDown}
       >
         <div className="max-w-2xl text-start">
-          <p className="animate-rise font-display text-base font-normal tracking-wide text-white md:text-lg">
+          <p className="animate-rise type-lead text-white">
             {page.eyebrow}
           </p>
           <div className="animate-rise-delay mt-4 h-px w-10 bg-accent" />
-          <h1 className="sr-only">{page.heading}</h1>
-          <p className="animate-rise-delay-2 mt-8 font-display text-xl font-normal leading-9 text-white md:text-2xl md:leading-10">
+          <h1 className="type-h1 sr-only">{page.heading}</h1>
+          <p className="animate-rise-delay-2 mt-8 type-lead-lg text-white">
             {page.description}
           </p>
         </div>

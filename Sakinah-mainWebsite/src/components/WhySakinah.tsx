@@ -2,30 +2,118 @@ import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { Reveal } from "@/components/Reveal";
 
+const icons = [
+  // جودة عالية — diamond
+  (props: { className?: string }) => (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M24 6 40 18 24 42 8 18 24 6Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M8 18h32M16.5 18 24 42 31.5 18" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  ),
+  // استثمار آمن — circle check
+  (props: { className?: string }) => (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" {...props}>
+      <circle cx="24" cy="24" r="16" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="m16.5 24.5 5 5 10-11"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  // مواقع استراتيجية — pin
+  (props: { className?: string }) => (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M24 42s-12-11.5-12-20a12 12 0 1 1 24 0c0 8.5-12 20-12 20Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="24" cy="22" r="4" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  ),
+  // أسعار مدروسة — dollar circle
+  (props: { className?: string }) => (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" {...props}>
+      <circle cx="24" cy="24" r="16" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M24 14v20M28.5 18.5c0-1.5-1.5-3-4.5-3s-4.5 1.2-4.5 3.2c0 4 9 2.5 9 6.8 0 2.1-1.8 3.5-4.5 3.5s-4.5-1.4-4.5-3.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  ),
+  // تصميمات عصرية — paint roller
+  (props: { className?: string }) => (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" {...props}>
+      <rect x="10" y="10" width="26" height="10" rx="2" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M36 15h4a2 2 0 0 1 2 2v4a4 4 0 0 1-4 4H26a2 2 0 0 0-2 2v3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <rect x="21" y="30" width="6" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  ),
+  // حلول متكاملة — pie / graph
+  (props: { className?: string }) => (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" {...props}>
+      <circle cx="24" cy="24" r="16" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M24 8v16l12 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  ),
+];
+
 export function WhySakinah({ lang }: { lang: Locale }) {
   const { why } = getDictionary(lang);
 
   return (
     <section className="bg-ink px-6 py-24 md:py-32">
       <div className="mx-auto max-w-7xl">
-        <Reveal className="mx-auto max-w-3xl text-center" stagger staggerMs={90}>
-          <p className="font-display text-sm tracking-[0.28em] text-accent">{why.eyebrow}</p>
-          <div className="section-rule mt-5" />
-          <h2 className="mt-8 font-display text-2xl leading-relaxed text-white md:text-4xl md:leading-[1.5]">
-            {why.heading}
-          </h2>
+        {/* Live-style start-aligned intro; keep our dark ink background */}
+        <Reveal className="max-w-3xl text-start" stagger staggerMs={90}>
+          <p className="type-eyebrow text-accent">{why.eyebrow}</p>
+          <div className="mt-5 h-0.5 w-10 bg-accent" />
+          <h2 className="mt-8 type-statement text-white">{why.heading}</h2>
         </Reveal>
 
-        <Reveal as="ul" className="mt-16 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-3" stagger staggerMs={80}>
-          {why.points.map((point, index) => (
-            <li key={point.title} className="border-t border-white/10 pt-6">
-              <span className="font-display text-xs tracking-[0.25em] text-accent">
-                {String(index + 1).padStart(2, "0")}
-              </span>
-              <h3 className="mt-3 font-display text-2xl text-white">{point.title}</h3>
-              <p className="mt-3 text-sm leading-7 text-stone">{point.body}</p>
-            </li>
-          ))}
+        {/* Icon row — live layout + hover / stagger motion */}
+        <Reveal
+          as="ul"
+          className="mt-16 grid grid-cols-2 gap-x-6 gap-y-14 sm:grid-cols-3 lg:mt-20 lg:grid-cols-6 lg:gap-x-4"
+          stagger
+          staggerMs={100}
+          delay={120}
+        >
+          {why.points.map((point, index) => {
+            const Icon = icons[index] ?? icons[0];
+            return (
+              <li
+                key={point.title}
+                className="group relative flex cursor-default flex-col items-center pb-8 text-center"
+              >
+                <span className="flex h-14 w-14 items-center justify-center text-white transition duration-500 ease-out group-hover:-translate-y-2 group-hover:scale-110 group-hover:text-accent">
+                  <Icon className="h-10 w-10" />
+                </span>
+                <h3 className="mt-5 type-h4 font-normal text-white transition duration-500 group-hover:text-accent">
+                  {point.title}
+                </h3>
+                <p className="pointer-events-none absolute inset-x-0 top-full mt-1 type-small leading-6 text-stone opacity-0 transition duration-500 group-hover:opacity-100">
+                  {point.body}
+                </p>
+              </li>
+            );
+          })}
         </Reveal>
       </div>
     </section>

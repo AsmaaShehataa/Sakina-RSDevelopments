@@ -29,10 +29,10 @@ export function CareersPillars({ pillars }: { pillars: Dictionary["careers"]["pi
             </p>
 
             <div className="relative z-10 mt-auto">
-              <p className="max-h-0 overflow-hidden text-sm leading-7 text-white/75 opacity-0 transition-all duration-500 group-hover:max-h-40 group-hover:opacity-100">
+              <p className="max-h-0 overflow-hidden type-small leading-7 text-white/75 opacity-0 transition-all duration-500 group-hover:max-h-40 group-hover:opacity-100">
                 {pillar.body}
               </p>
-              <h3 className="mt-4 font-display text-xl text-white md:text-2xl">{pillar.title}</h3>
+              <h3 className="mt-4 type-h3 text-white">{pillar.title}</h3>
             </div>
 
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-60 transition group-hover:opacity-90" />

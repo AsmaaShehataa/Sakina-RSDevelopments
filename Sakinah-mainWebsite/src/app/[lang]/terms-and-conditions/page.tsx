@@ -30,11 +30,11 @@ export default async function TermsPage({
       <PageHero eyebrow={pages.terms.eyebrow} title={pages.terms.title} />
       <section className="bg-ink px-6 py-16 md:py-24">
         <div className="mx-auto max-w-3xl space-y-10">
-          <p className="text-base leading-8 text-stone">{pages.terms.intro}</p>
+          <p className="type-body leading-8 text-stone">{pages.terms.intro}</p>
           {termsSections.map((section) => (
             <article key={section.title}>
-              <h2 className="font-display text-2xl text-white">{section.title}</h2>
-              <p className="mt-4 text-base leading-8 text-stone">{section.body}</p>
+              <h2 className="type-h3 text-white">{section.title}</h2>
+              <p className="mt-4 type-body leading-8 text-stone">{section.body}</p>
             </article>
           ))}
         </div>

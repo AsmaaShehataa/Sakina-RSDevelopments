@@ -41,7 +41,7 @@ export function ProjectsGrid({
             key={item}
             type="button"
             onClick={() => setFilter(item)}
-            className={`min-h-9 border-b pb-1 text-sm tracking-wide transition ${
+            className={`min-h-9 border-b pb-1 type-ui tracking-wide transition ${
               filter === item
                 ? light
                   ? "border-ink text-ink"
@@ -87,13 +87,13 @@ export function ProjectsGrid({
               <div className="project-card-shade absolute inset-0 bg-[rgb(33,34,36)]/70 transition duration-[450ms] ease-[cubic-bezier(0.15,0.75,0.5,1)]" />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent opacity-70" />
 
-              <span className="absolute end-4 top-4 z-10 inline-flex rounded-sm border border-white/70 bg-white/10 px-3 py-1 text-xs tracking-wide text-white backdrop-blur-[2px]">
+              <span className="absolute end-4 top-4 z-10 inline-flex rounded-sm border border-white/70 bg-white/10 px-3 py-1 type-caption tracking-wide text-white backdrop-blur-[2px]">
                 {labels.status[project.statusTone]}
               </span>
 
               <div className="absolute inset-x-0 bottom-0 z-10 p-5 md:p-6">
-                <h3 className="font-display text-xl text-white md:text-2xl">{text.title}</h3>
-                <p className="mt-1 text-sm text-white/70">{text.location}</p>
+                <h3 className="type-h3 text-white">{text.title}</h3>
+                <p className="mt-1 type-small text-white/70">{text.location}</p>
               </div>
             </Link>
           );
