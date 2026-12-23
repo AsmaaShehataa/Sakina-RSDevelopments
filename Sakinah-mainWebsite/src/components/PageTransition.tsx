@@ -6,9 +6,9 @@ import { ViewTransition } from "react";
 export function PageTransition({ children }: { children: React.ReactNode }) {
   return (
     <ViewTransition
-      enter={{ "nav-forward": "nav-forward", "nav-back": "page-fade", default: "page-fade" }}
-      exit={{ "nav-forward": "nav-forward", "nav-back": "page-fade", default: "page-fade" }}
-      default="page-fade"
+      enter={{ "nav-forward": "nav-forward", "nav-back": "page-fade", default: "none" }}
+      exit={{ "nav-forward": "nav-forward", "nav-back": "page-fade", default: "none" }}
+      default="none"
     >
       {children}
     </ViewTransition>

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AboutMotion } from "@/components/AboutMotion";
+import { AboutValues } from "@/components/AboutValues";
 import { PageHero } from "@/components/PageHero";
 import { PageShell } from "@/components/PageShell";
 import { site } from "@/data/site";
@@ -27,9 +29,16 @@ export default async function AboutPage({ params }: PageProps<"/[lang]/about">) 
 
   return (
     <PageShell lang={lang}>
-      <PageHero eyebrow={page.eyebrow} title={page.heading} description={about.lead} />
+      <div className="about-page relative isolate">
+        <AboutMotion />
+        <PageHero
+          eyebrow={page.eyebrow}
+          title={page.heading}
+          description={about.lead}
+          className="about-page-hero"
+        />
 
-      <section className="bg-ink px-6 py-20 md:py-28">
+        <section className="relative px-6 py-20 md:py-28">
         <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
           <div>
             <p className="type-eyebrow text-accent">{page.story}</p>
@@ -42,59 +51,48 @@ export default async function AboutPage({ params }: PageProps<"/[lang]/about">) 
               controls
               playsInline
               preload="metadata"
-              poster={site.heroImage}
+              poster={site.aboutVideoPoster}
             >
               <source src={site.aboutVideo} type="video/mp4" />
             </video>
           </div>
         </div>
-      </section>
+        </section>
 
-      <section id="ourvalues" className="bg-ink-soft px-6 py-20 md:py-28">
-        <div className="mx-auto max-w-7xl">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="type-eyebrow text-accent">{page.valuesEyebrow}</p>
-            <div className="section-rule mt-5" />
-            <h2 className="mt-8 type-h2 text-white">{page.valuesHeading}</h2>
-          </div>
-          <div className="mt-16 grid gap-8 md:grid-cols-2 lg:grid-cols-3">
-            {about.values.map((value) => (
-              <article key={value.title} className="border-t border-white/10 pt-6">
-                <h3 className="type-h3 text-white">{value.title}</h3>
-                <p className="mt-4 type-small leading-7 text-stone">{value.body}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
+        <AboutValues
+          eyebrow={page.valuesEyebrow}
+          heading={page.valuesHeading}
+          values={about.values}
+        />
 
-      <section id="ourpromise" className="bg-ink px-6 py-20 md:py-28">
-        <div className="mx-auto grid max-w-7xl gap-14 lg:grid-cols-2">
-          <div>
-            <p className="type-eyebrow text-accent">{page.visionEyebrow}</p>
-            <div className="mt-5 h-0.5 w-10 bg-accent" />
-            <h2 className="mt-8 type-statement text-white">
-              {about.vision}
-            </h2>
+        <section id="ourpromise" className="relative px-6 py-20 md:py-28">
+          <div className="mx-auto grid max-w-7xl gap-14 lg:grid-cols-2">
+            <div>
+              <p className="type-eyebrow text-accent">{page.visionEyebrow}</p>
+              <div className="mt-5 h-0.5 w-10 bg-accent" />
+              <h2 className="mt-8 type-statement text-white">
+                {about.vision}
+              </h2>
+            </div>
+            <div>
+              <p className="type-eyebrow text-accent">
+                {page.philosophyEyebrow}
+              </p>
+              <div className="mt-5 h-0.5 w-10 bg-accent" />
+              <ol className="mt-8 space-y-5">
+                {about.process.map((step, index) => (
+                  <li key={step} className="flex items-start gap-4 border-b border-white/10 pb-5">
+                    <span className="type-eyebrow text-accent">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <span className="type-h4 text-white">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
-          <div>
-            <p className="type-eyebrow text-accent">
-              {page.philosophyEyebrow}
-            </p>
-            <div className="mt-5 h-0.5 w-10 bg-accent" />
-            <ol className="mt-8 space-y-5">
-              {about.process.map((step, index) => (
-                <li key={step} className="flex items-start gap-4 border-b border-white/10 pb-5">
-                  <span className="type-eyebrow text-accent">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <span className="type-h4 text-white">{step}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </PageShell>
   );
 }

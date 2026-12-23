@@ -139,6 +139,8 @@ html[lang="ar"] {
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 body {
@@ -146,6 +148,8 @@ body {
   color: var(--mist);
   font-family: var(--ff-body), system-ui, sans-serif;
   font-weight: var(--fw-body);
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 ::selection {
@@ -416,13 +420,43 @@ body {
   animation: features-marquee 45s linear infinite;
 }
 
-.features-marquee:hover .features-marquee-track {
+/* Pause on hover only for a real mouse. Phones can leave :hover stuck after a tap. */
+@media (hover: hover) and (pointer: fine) {
+  .features-marquee:hover .features-marquee-track {
+    animation-play-state: paused;
+  }
+}
+
+.features-marquee.is-paused .features-marquee-track {
   animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .features-marquee-track {
     animation: none;
+  }
+}
+
+/* Partner logos: brand color on phones. Desktop stays greyscale until hover. */
+.partner-logo {
+  opacity: 1;
+  filter: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .partner-logo-light {
+    opacity: 0.8;
+    filter: grayscale(1);
+  }
+
+  .partner-logo-dark {
+    opacity: 0.75;
+    filter: grayscale(1);
+  }
+
+  .group:hover .partner-logo {
+    opacity: 1;
+    filter: grayscale(0);
   }
 }
 
@@ -437,24 +471,36 @@ body {
   opacity: 0;
 }
 
+.projects-spotlight .project-card.is-active .project-card-media,
+.projects-spotlight .project-card:hover .project-card-media {
+  transform: scale(1.05);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .projects-spotlight .project-card-shade {
+  .projects-spotlight .project-card-shade,
+  .projects-spotlight .project-card-media {
     transition: none !important;
+  }
+
+  .projects-spotlight .project-card.is-active .project-card-media,
+  .projects-spotlight .project-card:hover .project-card-media {
+    transform: none;
   }
 }
 
-/* Live-style footer brand strip */
+/* Live-style footer brand strip. translate3d keeps the loop on a phone GPU. */
 @keyframes footer-marquee {
   from {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translateX(-50%);
+    transform: translate3d(-50%, 0, 0);
   }
 }
 
 .footer-marquee {
-  animation: footer-marquee 28s linear infinite;
+  animation: footer-marquee 36s linear infinite;
+  will-change: transform;
 }
 
 [dir="rtl"] .footer-marquee {
@@ -463,10 +509,16 @@ body {
 
 @keyframes footer-marquee-rtl {
   from {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translateX(50%);
+    transform: translate3d(50%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .footer-marquee {
+    animation: none;
   }
 }
 
@@ -509,4 +561,396 @@ body {
   animation:
     420ms cubic-bezier(0.22, 1, 0.36, 1) both vt-fade,
     420ms cubic-bezier(0.22, 1, 0.36, 1) both vt-slide;
+}
+
+/* Phones: skip the page snapshot animation. On a weak Android GPU it can
+   blank the page while the header stays painted. */
+@media (max-width: 1024px), (pointer: coarse), (hover: none) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Why Sakinah — mobile spotlight: one aspect zooms forward, the rest ease back. */
+@media (max-width: 1023px) {
+  .why-point {
+    transform: scale(1);
+    opacity: 1;
+    transition:
+      transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .why-points.is-spotlight .why-point.is-idle {
+    transform: scale(0.96);
+    opacity: 0.55;
+  }
+
+  .why-points.is-spotlight .why-point.is-active {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+
+  .why-point-body {
+    min-height: 3.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .why-point,
+  .why-points.is-spotlight .why-point.is-idle,
+  .why-points.is-spotlight .why-point.is-active {
+    transform: none;
+    opacity: 1;
+    transition: none;
+  }
+}
+
+/* About page — living gold field behind every section. */
+.about-page {
+  background:
+    radial-gradient(ellipse 70% 55% at 18% 8%, rgb(196 165 116 / 16%), transparent 58%),
+    radial-gradient(ellipse 55% 50% at 88% 86%, rgb(26 74 140 / 22%), transparent 55%),
+    var(--ink-soft);
+}
+
+.about-page > :not(.about-page-stage) {
+  position: relative;
+  z-index: 1;
+}
+
+.about-page-hero {
+  background: transparent;
+}
+
+.about-page-hero > div:first-child {
+  display: none;
+}
+
+.about-page-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.about-page-orb {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+}
+
+.about-page-orb-a {
+  top: -18%;
+  inset-inline-start: -12%;
+  width: min(52vw, 420px);
+  height: min(52vw, 420px);
+  background: radial-gradient(circle, rgb(196 165 116 / 22%) 0%, transparent 68%);
+  animation: about-page-drift-a 18s ease-in-out infinite;
+}
+
+.about-page-orb-b {
+  right: -16%;
+  bottom: -22%;
+  width: min(58vw, 480px);
+  height: min(58vw, 480px);
+  background: radial-gradient(circle, rgb(26 74 140 / 28%) 0%, transparent 70%);
+  animation: about-page-drift-b 22s ease-in-out infinite;
+}
+
+.about-page-orb-c {
+  top: 38%;
+  left: 42%;
+  width: min(36vw, 280px);
+  height: min(36vw, 280px);
+  background: radial-gradient(circle, rgb(196 165 116 / 14%) 0%, transparent 70%);
+  animation: about-page-drift-c 16s ease-in-out infinite;
+}
+
+.about-page-grid {
+  position: absolute;
+  inset: -12%;
+  background-image:
+    linear-gradient(rgb(196 165 116 / 8%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(196 165 116 / 8%) 1px, transparent 1px);
+  background-size: 46px 46px;
+  mask-image: radial-gradient(ellipse at center, black 34%, transparent 82%);
+  animation: about-page-grid 32s linear infinite;
+}
+
+.about-page-rings {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(78vw, 560px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border: 1px solid rgb(196 165 116 / 16%);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 28px rgb(196 165 116 / 5%),
+    0 0 0 72px rgb(196 165 116 / 4%),
+    inset 0 0 0 1px rgb(255 255 255 / 4%);
+  animation: about-page-spin 46s linear infinite;
+}
+
+.about-page-beam {
+  position: absolute;
+  top: -20%;
+  left: 18%;
+  width: 1px;
+  height: 140%;
+  background: linear-gradient(transparent, rgb(196 165 116 / 45%), transparent);
+  transform: rotate(18deg);
+  animation: about-page-beam 9s ease-in-out infinite;
+}
+
+.about-value-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 8%);
+  background: rgb(12 13 15 / 42%);
+  cursor: pointer;
+  transition:
+    border-color 0.45s ease,
+    background-color 0.45s ease,
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.about-value-card::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(196 165 116 / 80%), transparent);
+  transform: scaleX(0.28);
+  transform-origin: center;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.about-value-icon {
+  transition:
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.45s ease;
+}
+
+.about-value-rule {
+  display: block;
+  width: 2rem;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: inline-start;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.about-value-card.is-active {
+  border-color: rgb(196 165 116 / 42%);
+  background: rgb(12 13 15 / 62%);
+  transform: translateY(-4px);
+}
+
+.about-value-card.is-active::before {
+  transform: scaleX(1);
+}
+
+.about-value-card.is-active .about-value-icon {
+  transform: translateY(-2px) scale(1.06);
+  color: #e4c99a;
+}
+
+.about-value-card.is-active .about-value-rule {
+  width: 3.25rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .about-value-card:hover {
+    border-color: rgb(196 165 116 / 42%);
+    background: rgb(12 13 15 / 62%);
+    transform: translateY(-4px);
+  }
+
+  .about-value-card:hover::before {
+    transform: scaleX(1);
+  }
+
+  .about-value-card:hover .about-value-icon {
+    transform: translateY(-2px) scale(1.06);
+    color: #e4c99a;
+  }
+
+  .about-value-card:hover .about-value-rule {
+    width: 3.25rem;
+  }
+}
+
+@keyframes about-page-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(8%, 10%, 0);
+  }
+}
+
+@keyframes about-page-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-10%, -8%, 0);
+  }
+}
+
+@keyframes about-page-drift-c {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-12%, 8%, 0);
+  }
+}
+
+@keyframes about-page-grid {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 46px 46px, 46px 46px;
+  }
+}
+
+@keyframes about-page-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes about-page-beam {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: rotate(18deg) translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.7;
+    transform: rotate(18deg) translate3d(42vw, 0, 0);
+  }
+}
+
+@media (max-width: 767px) {
+  .about-page-rings {
+    width: min(92vw, 360px);
+  }
+
+  .about-page-grid {
+    background-size: 36px 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .about-page-orb-a,
+  .about-page-orb-b,
+  .about-page-orb-c,
+  .about-page-grid,
+  .about-page-rings,
+  .about-page-beam {
+    animation: none;
+  }
+
+  .about-value-card,
+  .about-value-card::before,
+  .about-value-icon,
+  .about-value-rule {
+    transition: none;
+  }
+
+  .about-value-card.is-active,
+  .about-value-card:hover {
+    transform: none;
+  }
+}
+
+/* ── Projects map (Leaflet) ─────────────────────────────────── */
+.sakinah-map .leaflet-container {
+  font: inherit;
+  z-index: 0;
+}
+
+.sakinah-map-pin {
+  background: transparent;
+  border: none;
+}
+
+.sakinah-map-pin span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--pin, var(--accent));
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 28%);
+}
+
+.sakinah-map-pin span i {
+  font-style: normal;
+  transform: rotate(45deg);
+}
+
+.leaflet-popup.sakinah-map-popup .leaflet-popup-content-wrapper,
+.leaflet-popup .leaflet-popup-content-wrapper {
+  border-radius: 2px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 18%);
+}
+
+.sakinah-map-popup-inner {
+  min-width: 160px;
+  padding: 2px 0;
+}
+
+.sakinah-map-popup-status {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.sakinah-map-popup-title {
+  display: block;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.sakinah-map-popup-loc {
+  margin: 4px 0 10px;
+  font-size: 12px;
+  color: rgb(12 13 15 / 55%);
+}
+
+.sakinah-map-popup-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sakinah-map-popup-actions a {
+  font-size: 12px;
+  color: var(--navy-bright);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

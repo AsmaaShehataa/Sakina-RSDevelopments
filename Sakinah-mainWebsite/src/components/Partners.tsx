@@ -53,7 +53,7 @@ export function Partners({
           </p>
         </Reveal>
 
-        {/* Live six-cols clients: ~131px logos, greyscale → brand color on hover */}
+        {/* Phones show brand color. Desktop stays greyscale until hover. */}
         <Reveal
           className="mt-16 grid grid-cols-2 items-center gap-x-8 gap-y-12 sm:grid-cols-3 md:grid-cols-6 md:gap-x-8 lg:gap-x-10"
           stagger
@@ -63,7 +63,7 @@ export function Partners({
           {partners.map((partner) => (
             <div
               key={partner.name}
-              className="group flex cursor-pointer items-center justify-center"
+              className="group flex items-center justify-center"
               title={partner.name}
             >
               <div className="relative h-[72px] w-full max-w-[180px] transition duration-500 ease-out group-hover:-translate-y-1 sm:h-[88px] md:h-[110px] md:max-w-[200px]">
@@ -75,10 +75,8 @@ export function Partners({
                   }
                   alt={partner.name}
                   fill
-                  className={`object-contain transition duration-[450ms] ease-[cubic-bezier(0.3,0.4,0.1,1)] ${
-                    light
-                      ? "opacity-80 grayscale group-hover:opacity-100 group-hover:grayscale-0"
-                      : "opacity-75 grayscale group-hover:opacity-100 group-hover:grayscale-0"
+                  className={`partner-logo object-contain transition duration-[450ms] ease-[cubic-bezier(0.3,0.4,0.1,1)] ${
+                    light ? "partner-logo-light" : "partner-logo-dark"
                   }`}
                   sizes="200px"
                 />

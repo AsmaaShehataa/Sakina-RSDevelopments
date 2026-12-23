@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Contact } from "@/components/Contact";
+import { ContactBrief } from "@/components/ContactBrief";
 import { PageShell } from "@/components/PageShell";
-import { site, whatsappUrl } from "@/data/site";
 import { hasLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { pageMetadata } from "@/i18n/metadata";
+import { getSiteSettings } from "@/lib/strapi";
 
 export async function generateMetadata({
   params,
@@ -23,44 +24,24 @@ export default async function ContactPage({ params }: PageProps<"/[lang]/contact
   const { lang } = await params;
   if (!hasLocale(lang)) notFound();
   const dict = getDictionary(lang);
-  const page = dict.pages.contact;
+  const settings = await getSiteSettings(lang);
 
   return (
     <PageShell lang={lang} headerVariant="light" mainClassName="bg-paper text-ink">
-      <section className="bg-paper px-6 pb-16 pt-8 md:pb-20 md:pt-10">
-        <div className="mx-auto max-w-4xl text-center">
-          <p className="type-body-lg text-ink/65">{page.description}</p>
-          <h1 className="mt-6 type-h1 text-ink">{page.heading}</h1>
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-8 type-small tracking-wide text-ink/70">
-            <a
-              href={site.social.facebook}
-              target="_blank"
-              rel="noreferrer"
-              className="transition hover:text-accent"
-            >
-              Facebook
-            </a>
-            <a
-              href={site.social.instagram}
-              target="_blank"
-              rel="noreferrer"
-              className="transition hover:text-accent"
-            >
-              Instagram
-            </a>
-            <a
-              href={whatsappUrl()}
-              target="_blank"
-              rel="noreferrer"
-              className="transition hover:text-accent"
-            >
-              WhatsApp
-            </a>
-          </div>
-        </div>
-      </section>
+      <ContactBrief labels={dict.contact} settings={settings} />
+      <Contact lang={lang} labels={dict.contact} showSideDetails={false} />
 
-      <Contact lang={lang} labels={dict.contact} />
+      {/* Saqeefah-style unified number callout */}
+      <section className="bg-paper px-6 py-12 text-center md:py-14">
+        <p className="type-eyebrow text-ink/45">{dict.contact.labels.phone}</p>
+        <a
+          href={settings.phoneHref}
+          className="mt-3 inline-block type-h2 text-ink transition hover:text-accent"
+          dir="ltr"
+        >
+          {settings.phone}
+        </a>
+      </section>
     </PageShell>
   );
 }

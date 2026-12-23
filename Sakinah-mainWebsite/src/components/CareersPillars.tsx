@@ -23,7 +23,7 @@ export function CareersPillars({ pillars }: { pillars: Dictionary["careers"]["pi
             {/* Faint English watermark */}
             <p
               aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-1/3 select-none text-center font-display text-4xl tracking-[0.08em] text-white/[0.08] md:text-5xl"
+              className="pointer-events-none absolute inset-x-0 top-1/3 select-none whitespace-nowrap px-4 text-center font-display text-3xl tracking-[0.06em] text-white/[0.08] lg:text-[22px] xl:text-[28px]"
             >
               {pillar.englishTitle}
             </p>

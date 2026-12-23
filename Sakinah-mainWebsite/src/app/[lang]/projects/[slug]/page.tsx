@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Contact } from "@/components/Contact";
 import { ImageHero } from "@/components/ImageHero";
@@ -10,10 +9,17 @@ import { PageShell } from "@/components/PageShell";
 import { Partners } from "@/components/Partners";
 import { ProjectGallery } from "@/components/ProjectGallery";
 import { iconForStat } from "@/components/ProjectStatIcons";
-import { getProject, neighbours, projectIds } from "@/data/projects";
-import { hasLocale, localePath, locales } from "@/i18n/config";
+import { ProjectUnits } from "@/components/ProjectUnits";
+import { RegisterInterest } from "@/components/RegisterInterest";
+import { RelatedProjects } from "@/components/RelatedProjects";
+import { projectIds } from "@/data/projects";
+import { hasLocale, locales } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { pageMetadata } from "@/i18n/metadata";
+import { getCmsProjectBySlug, getCmsProjects } from "@/lib/strapi";
+
+/** Whole page is slug-specific — allow blocking instead of Suspense shell. */
+export const instant = false;
 
 export function generateStaticParams() {
   return locales.flatMap((lang) => projectIds.map((slug) => ({ lang, slug })));
@@ -23,13 +29,12 @@ export async function generateMetadata({
   params,
 }: PageProps<"/[lang]/projects/[slug]">): Promise<Metadata> {
   const { lang, slug } = await params;
-  const project = getProject(slug);
-  if (!hasLocale(lang) || !project) return {};
-  const dict = getDictionary(lang);
-  const detail = dict.projectDetails[project.id];
+  if (!hasLocale(lang)) return {};
+  const project = await getCmsProjectBySlug(lang, slug);
+  if (!project) return {};
   return pageMetadata(lang, `/projects/${project.id}`, {
-    title: dict.projects[project.id].title,
-    description: detail.metaDescription,
+    title: project.title,
+    description: project.metaDescription,
   });
 }
 
@@ -42,17 +47,22 @@ function SectionEyebrow({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default async function ProjectPage({ params }: PageProps<"/[lang]/projects/[slug]">) {
+export default async function ProjectPage({
+  params,
+}: PageProps<"/[lang]/projects/[slug]">) {
   const { lang, slug } = await params;
-  const project = getProject(slug);
-  if (!hasLocale(lang) || !project) notFound();
+  if (!hasLocale(lang)) notFound();
+
+  const [project, allProjects] = await Promise.all([
+    getCmsProjectBySlug(lang, slug),
+    getCmsProjects(lang),
+  ]);
+  if (!project) notFound();
 
   const dict = getDictionary(lang);
   const ui = dict.projectUi;
-  const detail = dict.projectDetails[project.id];
-  const title = dict.projects[project.id].title;
-  const { next } = neighbours(project.id);
-  const launched = detail.about.length > 0;
+  const title = project.title;
+  const launched = project.aboutParagraphs.length > 0;
 
   return (
     <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
@@ -61,24 +71,24 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
         <div className="max-w-3xl">
           <p className="type-lead text-white">
             <span aria-hidden="true">━ </span>
-            {detail.kicker}
-            {detail.city ? (
+            {project.kicker}
+            {project.city ? (
               <>
                 <br />
-                <span className="text-white/85">{detail.city}</span>
+                <span className="text-white/85">{project.city}</span>
               </>
             ) : null}
           </p>
-          <h1 className="mt-4 type-h1 text-white">{detail.heading}</h1>
+          <h1 className="mt-4 type-h1 text-white">{project.heading}</h1>
         </div>
       </ImageHero>
 
       {/* Stats — cream row with accent icons, as on the live page */}
-      {detail.stats.length > 0 ? (
+      {project.stats.length > 0 ? (
         <section className="border-b border-ink/10 bg-paper px-6 py-14 md:py-16">
           <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-10 md:grid-cols-4 md:gap-8">
-            {detail.stats.map((stat) => (
-              <div key={stat.label} className="text-center">
+            {project.stats.map((stat) => (
+              <div key={`${stat.label}-${stat.value}`} className="text-center">
                 <div className="mx-auto flex h-12 items-center justify-center text-accent">
                   {iconForStat(stat.label)}
                 </div>
@@ -108,29 +118,24 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
               {ui.about}
             </p>
             <h2 className="mt-6 type-h2 text-ink">
-              {launched ? `“${detail.quote}”` : `“${ui.notLaunchedQuote}”`}
+              {launched && project.quote ? `“${project.quote}”` : `“${ui.notLaunchedQuote}”`}
             </h2>
             <div className="mt-6 space-y-4 type-body leading-8 text-ink/70">
               {launched ? (
-                detail.about.map((paragraph) => <p key={paragraph}>{paragraph}</p>)
+                project.aboutParagraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)
               ) : (
                 <p>{ui.notLaunchedBody}</p>
               )}
             </div>
             {!launched ? (
-              <a
-                href="#contact"
-                className="mt-8 inline-flex min-h-12 items-center justify-center bg-accent px-8 type-ui text-white transition hover:brightness-110"
-              >
-                {ui.registerInterest}
-              </a>
+              <RegisterInterest lang={lang} projectName={title} className="mt-8" />
             ) : null}
           </div>
         </div>
       </section>
 
       {/* Unit models — match live: right-aligned copy + beige tab band */}
-      {project.models && detail.models ? (
+      {project.modelTabs && project.modelTabs.length > 0 ? (
         <section className="bg-paper pt-20 md:pt-28">
           <div className="mx-auto max-w-7xl px-6 text-start">
             <p className="type-eyebrow font-normal text-[#999]">
@@ -144,15 +149,18 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
           <div className="mt-10 md:mt-12">
             <ModelTabs
               tone="light"
-              tabs={project.models.map((image, i) => ({
-                image,
-                label: detail.models?.[i] ?? String(i + 1),
-                alt: `${title} — ${ui.model} ${detail.models?.[i] ?? i + 1}`,
+              tabs={project.modelTabs.map((tab, i) => ({
+                image: tab.image,
+                label: tab.label,
+                alt: `${title} — ${ui.model} ${tab.label || i + 1}`,
               }))}
             />
           </div>
         </section>
       ) : null}
+
+      {/* Buildings & Units inventory from Strapi */}
+      <ProjectUnits lang={lang} projectTitle={title} buildings={project.buildings} />
 
       {/* Video */}
       {project.video ? (
@@ -173,7 +181,7 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
       ) : null}
 
       {/* Features — live-style: start-aligned intro + icon ticker */}
-      {project.features ? (
+      {project.features && project.features.length > 0 ? (
         <section className="overflow-hidden bg-paper py-20 md:py-28">
           <div className="mx-auto max-w-7xl px-6">
             <div className="max-w-3xl text-start">
@@ -199,12 +207,12 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
       ) : null}
 
       {/* Partners */}
-      {project.features ? (
+      {project.features && project.features.length > 0 ? (
         <Partners lang={lang} tone="light" eyebrow={ui.partners} heading={ui.partnersBody} />
       ) : null}
 
       {/* Gallery — horizontal carousel + dash pagination (live Flickity) */}
-      {project.gallery ? (
+      {project.gallery && project.gallery.length > 0 ? (
         <ProjectGallery images={project.gallery} alt={title} />
       ) : null}
 
@@ -212,12 +220,11 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
       {launched ? (
         <section className="bg-paper px-6 pb-16 pt-4 md:pb-20">
           <div className="mx-auto flex max-w-3xl flex-col items-center justify-center gap-4 sm:flex-row">
-            <a
-              href="#contact"
-              className="inline-flex min-h-12 w-full items-center justify-center bg-accent px-8 type-ui text-white transition hover:brightness-110 sm:w-auto"
-            >
-              {ui.registerInterest}
-            </a>
+            <RegisterInterest
+              lang={lang}
+              projectName={title}
+              className="w-full sm:w-auto"
+            />
             {project.brochure ? (
               <a
                 href={project.brochure}
@@ -232,32 +239,7 @@ export default async function ProjectPage({ params }: PageProps<"/[lang]/project
         </section>
       ) : null}
 
-      {/* Next project — nearly full-bleed centered banner (live `.next-project.only`) */}
-      {next ? (
-        <section className="bg-paper px-4 pb-16 md:px-8 md:pb-24">
-          <Link
-            href={localePath(lang, `/projects/${next.id}`)}
-            className="group relative mx-auto flex h-[240px] w-full max-w-[1300px] items-center justify-center overflow-hidden sm:h-[300px] md:h-[360px] lg:h-[380px]"
-          >
-            <Image
-              src={next.image}
-              alt=""
-              fill
-              className="object-cover transition duration-700 group-hover:scale-105"
-              sizes="(max-width: 1440px) 100vw, 1300px"
-            />
-            <div className="absolute inset-0 bg-ink/40 transition group-hover:bg-ink/50" />
-            <div className="relative z-10 px-6 text-center text-white">
-              <p className="text-[1.15rem] font-normal tracking-wide text-white md:text-[1.5rem] lg:text-[2rem]">
-                Next Project
-              </p>
-              <p className="mt-1 text-[1.75rem] font-normal leading-tight text-white sm:text-[2.25rem] md:text-[2.75rem] lg:text-[4rem]">
-                {dict.projects[next.id].title}
-              </p>
-            </div>
-          </Link>
-        </section>
-      ) : null}
+      <RelatedProjects lang={lang} currentId={project.id} projects={allProjects} />
 
       <Contact lang={lang} labels={dict.contact} />
     </PageShell>

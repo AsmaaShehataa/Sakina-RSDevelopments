@@ -8,6 +8,7 @@ import { Reveal } from "@/components/Reveal";
 import { hasLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { pageMetadata } from "@/i18n/metadata";
+import { getCmsProjects } from "@/lib/strapi";
 
 export async function generateMetadata({
   params,
@@ -26,6 +27,7 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
   if (!hasLocale(lang)) notFound();
   const dict = getDictionary(lang);
   const page = dict.pages.projects;
+  const cmsProjects = await getCmsProjects(lang);
 
   return (
     <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
@@ -55,6 +57,7 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
           <ProjectsGrid
             lang={lang}
             tone="light"
+            items={cmsProjects}
             labels={{
               status: dict.status,
               projects: dict.projects,

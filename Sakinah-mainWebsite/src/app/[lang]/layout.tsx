@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Inter, Plus_Jakarta_Sans, Tajawal } from "next/font/google";
+import { FloatingContact } from "@/components/FloatingContact";
 import { dirOf, hasLocale, locales } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import "../globals.css";
@@ -62,6 +63,7 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
       {/* Browser extensions (e.g. Grammarly) inject attributes into <body> before hydration. */}
       <body suppressHydrationWarning className="min-h-full font-body text-mist">
         {children}
+        <FloatingContact lang={lang} />
       </body>
     </html>
   );
