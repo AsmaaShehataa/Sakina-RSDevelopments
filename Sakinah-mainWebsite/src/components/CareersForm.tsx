@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { whatsappUrl } from "@/data/site";
+import { site, whatsappUrl } from "@/data/site";
 import { localePath, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries";
 
@@ -13,14 +13,18 @@ export function CareersForm({
   labels: Dictionary["pages"]["careers"];
 }) {
   const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<"idle" | "sent" | "error">("idle");
   const form = labels.form;
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formEl = event.currentTarget;
     setSending(true);
-    const data = new FormData(event.currentTarget);
+    setStatus("idle");
+    const data = new FormData(formEl);
     const file = data.get("cv");
     const fileName = file instanceof File && file.name ? file.name : "";
+
     const lines = [
       labels.whatsappTitle,
       `${form.fullName}: ${data.get("fullName") || ""}`,
@@ -35,7 +39,24 @@ export function CareersForm({
       "",
       form.cvNote,
     ];
-    window.open(whatsappUrl(lines.filter(Boolean).join("\n")), "_blank", "noopener,noreferrer");
+    const waHref = whatsappUrl(lines.filter(Boolean).join("\n"), site.careersWhatsappPhone);
+
+    try {
+      const res = await fetch("/api/careers", {
+        method: "POST",
+        body: data,
+      });
+      if (res.ok) {
+        setStatus("sent");
+        formEl.reset();
+      } else {
+        setStatus("error");
+      }
+    } catch {
+      setStatus("error");
+    }
+
+    window.open(waHref, "_blank", "noopener,noreferrer");
     setSending(false);
   }
 
@@ -93,6 +114,20 @@ export function CareersForm({
       >
         {form.submit}
       </button>
+      {status === "sent" ? (
+        <p className="type-small text-emerald-300" role="status">
+          {lang === "ar"
+            ? "تم استلام طلبك والسيرة الذاتية بنجاح."
+            : "Your application and CV have been submitted successfully."}
+        </p>
+      ) : null}
+      {status === "error" ? (
+        <p className="type-small text-amber-300" role="alert">
+          {lang === "ar"
+            ? "تعذر حفظ الطلب الآن — يمكنك إرساله مباشرة عبر واتساب."
+            : "Could not save the application right now — you can still send it directly via WhatsApp."}
+        </p>
+      ) : null}
       <p className="type-caption leading-6 text-white/55">
         {form.consentBefore}{" "}
         <a

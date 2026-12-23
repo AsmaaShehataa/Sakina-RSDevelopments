@@ -4,60 +4,79 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Reveal } from "@/components/Reveal";
+import { SliderBars } from "@/components/SliderBars";
 import { projects } from "@/data/site";
+import { useMostVisibleId } from "@/hooks/useMostVisibleId";
+import { useTouchUi } from "@/hooks/useTouchUi";
 import { localePath, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
+import type { CmsProject } from "@/lib/strapi";
+
+/** Phones show one large card. Wider screens follow Saqeefah: 3, then 4. */
+function perPageForWidth(width: number) {
+  if (width < 768) return 1;
+  if (width < 1024) return 3;
+  return 4;
+}
 
 /**
- * Available Projects — Saqeefah-style single-row horizontal track
- * with prev/next + dot pagination. RTL/LTR aware: measurement uses card
- * bounding boxes (not raw scrollLeft) and the chevrons mirror in RTL.
+ * Available Projects — edge-to-edge page slider (Saqeefah-style):
+ * full-width cards, rectangle page bars, desktop mouse-drag, ~10% zoom + lighter overlay.
  */
-export function Projects({ lang }: { lang: Locale }) {
+export function Projects({ lang, items }: { lang: Locale; items?: CmsProject[] }) {
   const dict = getDictionary(lang);
+  const source: Array<{ id: string; title: string; location: string; image: string; statusTone: (typeof projects)[number]["statusTone"] }> =
+    items ??
+    projects.map((p) => ({
+      id: p.id,
+      title: dict.projects[p.id].title,
+      location: dict.projects[p.id].location,
+      image: p.image,
+      statusTone: p.statusTone,
+    }));
+  const homeProjects = [
+    ...source.filter((project) => project.id === "liora"),
+    ...source.filter((project) => project.id !== "liora"),
+  ];
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState(0);
-  const [atStart, setAtStart] = useState(true);
-  const [atEnd, setAtEnd] = useState(false);
-  const total = projects.length;
+  const [page, setPage] = useState(0);
+  const [perPage, setPerPage] = useState(4);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScroll: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
 
-  /**
-   * Direction-agnostic measurement: compare each card's bounding box with the
-   * track's inline-start edge (left in LTR, right in RTL). Works regardless of
-   * the browser's RTL scrollLeft convention (0 → negative in modern engines).
-   */
+  const total = homeProjects.length;
+  const pageCount = Math.max(1, Math.ceil(total / perPage));
+  const touchUi = useTouchUi();
+  const visibleId = useMostVisibleId(
+    touchUi,
+    scrollerRef,
+    "[data-project-id]",
+    `${perPage}-${total}`,
+    true,
+  );
+
   const measure = useCallback(() => {
     const el = scrollerRef.current;
-    if (!el || !el.children.length) return;
-    const rtl = getComputedStyle(el).direction === "rtl";
-    const style = getComputedStyle(el);
-    const box = el.getBoundingClientRect();
-    const startEdge = rtl
-      ? box.right - parseFloat(style.paddingRight || "0")
-      : box.left + parseFloat(style.paddingLeft || "0");
-
-    const max = el.scrollWidth - el.clientWidth;
+    if (!el) return;
     const pos = Math.abs(el.scrollLeft);
-    const start = pos <= 2;
-    const end = max - pos <= 2;
-    setAtStart(start);
-    setAtEnd(end);
+    const pageWidth = el.clientWidth || 1;
+    const nextPage = Math.min(
+      pageCount - 1,
+      Math.max(0, Math.round(pos / pageWidth)),
+    );
+    setPage(nextPage);
+  }, [pageCount]);
 
-    if (end) {
-      setActive(el.children.length - 1);
-      return;
-    }
-    let best = 0;
-    let bestDist = Infinity;
-    Array.from(el.children).forEach((child, i) => {
-      const r = (child as HTMLElement).getBoundingClientRect();
-      const dist = Math.abs((rtl ? r.right : r.left) - startEdge);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = i;
-      }
-    });
-    setActive(best);
+  useEffect(() => {
+    const updatePerPage = () => setPerPage(perPageForWidth(window.innerWidth));
+    updatePerPage();
+    window.addEventListener("resize", updatePerPage);
+    return () => window.removeEventListener("resize", updatePerPage);
   }, []);
 
   useEffect(() => {
@@ -76,26 +95,63 @@ export function Projects({ lang }: { lang: Locale }) {
       el.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, [measure]);
+  }, [measure, perPage]);
 
-  /** Scroll so card `index` sits at the track's inline-start edge (both directions). */
-  const scrollToIndex = (index: number) => {
+  const scrollToPage = (next: number) => {
     const el = scrollerRef.current;
-    if (!el || !el.children.length) return;
-    const clamped = Math.max(0, Math.min(total - 1, index));
-    const card = (el.children[clamped] as HTMLElement).getBoundingClientRect();
-    const style = getComputedStyle(el);
-    const box = el.getBoundingClientRect();
-    const rtl = style.direction === "rtl";
-    const delta = rtl
-      ? card.right - (box.right - parseFloat(style.paddingRight || "0"))
-      : card.left - (box.left + parseFloat(style.paddingLeft || "0"));
-    el.scrollBy({ left: delta, behavior: "smooth" });
-    setActive(clamped);
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(pageCount - 1, next));
+    const rtl = getComputedStyle(el).direction === "rtl";
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    const target = Math.min(clamped * el.clientWidth, max);
+    const delta = target - Math.abs(el.scrollLeft);
+    el.scrollBy({ left: rtl ? -delta : delta, behavior: "smooth" });
+    setPage(clamped);
   };
 
-  const goPrev = () => scrollToIndex(active - 1);
-  const goNext = () => scrollToIndex(active + 1);
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return; // native touch scroll handles mobile
+    const el = scrollerRef.current;
+    if (!el) return;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startScroll: el.scrollLeft,
+      moved: false,
+    };
+    el.setPointerCapture(e.pointerId);
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const el = scrollerRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !el) return;
+    const dx = e.clientX - drag.startX;
+    if (Math.abs(dx) > 4) drag.moved = true;
+    el.scrollLeft = drag.startScroll - dx;
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const el = scrollerRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !el) return;
+    if (drag.moved) {
+      suppressClickRef.current = true;
+      // Snap to nearest page
+      const pageWidth = el.clientWidth || 1;
+      const nearest = Math.round(Math.abs(el.scrollLeft) / pageWidth);
+      scrollToPage(nearest);
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    }
+    dragRef.current = null;
+    try {
+      el.releasePointerCapture(e.pointerId);
+    } catch {
+      /* already released */
+    }
+  };
 
   return (
     <section id="projects" className="overflow-x-clip bg-ink-soft py-24 md:py-32">
@@ -111,28 +167,52 @@ export function Projects({ lang }: { lang: Locale }) {
         </Reveal>
       </div>
 
-      {/* Full-bleed horizontal track */}
       <Reveal className="relative mt-14 md:mt-16" delay={120}>
         <div
           ref={scrollerRef}
-          className="flex snap-x snap-mandatory scroll-px-6 gap-4 overflow-x-auto overscroll-x-contain px-6 pb-2 md:scroll-px-10 md:gap-5 md:px-10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex cursor-grab snap-x snap-mandatory overflow-x-auto overscroll-x-contain active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
         >
-          {projects.map((project) => {
-            const text = dict.projects[project.id];
+          {homeProjects.map((project) => {
+            const text = { title: project.title, location: project.location };
+            const isActive = visibleId === project.id;
             return (
               <Link
                 key={project.id}
                 href={localePath(lang, `/projects/${project.id}`)}
-                className="group relative block h-[420px] w-[min(82vw,320px)] shrink-0 snap-start overflow-hidden rounded-md bg-ink sm:h-[460px] sm:w-[300px] md:h-[500px] md:w-[320px]"
+                data-project-id={project.id}
+                onClick={(e) => {
+                  if (suppressClickRef.current) e.preventDefault();
+                }}
+                draggable={false}
+                className={`group relative block h-[460px] w-full shrink-0 snap-start overflow-hidden bg-ink md:h-[500px] md:w-1/3 lg:w-1/4${
+                  isActive ? " is-active" : ""
+                }`}
               >
                 <Image
                   src={project.image}
                   alt={text.title}
                   fill
-                  className="object-cover transition duration-700 ease-out group-hover:scale-105"
-                  sizes="320px"
+                  draggable={false}
+                  className="object-cover transition duration-700 ease-out group-hover:scale-110 group-[.is-active]:scale-110 motion-reduce:transform-none motion-reduce:transition-none"
+                  sizes="(min-width:1024px) 25vw, (min-width:768px) 33vw, 100vw"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/35 to-transparent opacity-90 transition group-hover:opacity-95" />
+                {/* Overlay lightens on hover (Saqeefah), not darkens */}
+                <div className="absolute inset-0 bg-gradient-to-t from-ink/90 via-ink/40 to-ink/20 transition duration-500 group-hover:from-ink/55 group-hover:via-ink/15 group-hover:to-transparent group-[.is-active]:from-ink/55 group-[.is-active]:via-ink/15 group-[.is-active]:to-transparent motion-reduce:transition-none" />
+                <span
+                  className={`absolute end-4 top-4 z-10 inline-flex rounded-sm border px-3 py-1 type-caption tracking-wide text-white ${
+                    project.statusTone === "available"
+                      ? "border-[var(--available)]/80 bg-[var(--available)]/35"
+                      : project.statusTone === "soon"
+                        ? "border-[var(--soon)]/80 bg-[var(--soon)]/35"
+                        : "border-[var(--sold)]/80 bg-[var(--sold)]/35"
+                  }`}
+                >
+                  {dict.status[project.statusTone]}
+                </span>
                 <div className="absolute inset-x-0 bottom-0 p-5 md:p-6">
                   <h3 className="type-h3 text-white">{text.title}</h3>
                   <p className="mt-1.5 type-small text-white/70">{text.location}</p>
@@ -142,47 +222,14 @@ export function Projects({ lang }: { lang: Locale }) {
           })}
         </div>
 
-        {/* Prev / next + dots */}
-        <div className="mx-auto mt-8 flex max-w-7xl items-center justify-center gap-5 px-6 md:mt-10 md:px-10">
-          <button
-            type="button"
-            onClick={goPrev}
-            disabled={atStart}
-            aria-label={lang === "ar" ? "السابق" : "Previous"}
-            className="flex h-11 w-11 items-center justify-center border border-white/25 text-white transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 rtl:-scale-x-100" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M15 18l-6-6 6-6" />
-            </svg>
-          </button>
-
-          <div className="flex items-center gap-2" role="tablist" aria-label={dict.projectsSection.eyebrow}>
-            {projects.map((project, i) => (
-              <button
-                key={project.id}
-                type="button"
-                role="tab"
-                aria-selected={i === active}
-                aria-label={`${textIndex(i + 1, total)}`}
-                onClick={() => scrollToIndex(i)}
-                className={`h-2.5 rounded-full transition-all ${
-                  i === active ? "w-7 bg-accent" : "w-2.5 bg-white/30 hover:bg-white/55"
-                }`}
-              />
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={goNext}
-            disabled={atEnd}
-            aria-label={lang === "ar" ? "التالي" : "Next"}
-            className="flex h-11 w-11 items-center justify-center border border-white/25 text-white transition hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 rtl:-scale-x-100" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M9 6l6 6-6 6" />
-            </svg>
-          </button>
+        <div className="mx-auto mt-8 flex max-w-7xl items-center justify-center px-6 md:mt-10 md:px-10">
+          <SliderBars
+            count={pageCount}
+            active={page}
+            onSelect={scrollToPage}
+            label={dict.projectsSection.eyebrow}
+            tone="dark"
+          />
         </div>
 
         <div className="mt-10 text-center md:mt-12">
@@ -196,8 +243,4 @@ export function Projects({ lang }: { lang: Locale }) {
       </Reveal>
     </section>
   );
-}
-
-function textIndex(current: number, total: number) {
-  return `${current} / ${total}`;
 }

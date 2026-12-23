@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { RegisterInterest } from "@/components/RegisterInterest";
 import {
   IconFacebook,
   IconInstagram,
@@ -141,12 +142,12 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
             ? "border-b border-transparent bg-transparent text-white"
             : solid
               ? light
-                ? "border-b border-ink/10 bg-paper/90 text-ink backdrop-blur-md"
-                : "border-b border-white/10 bg-ink/85 text-white backdrop-blur-md"
+                ? "border-b border-ink/10 bg-paper text-ink"
+                : "border-b border-white/10 bg-ink text-white"
               : "border-b border-transparent bg-transparent text-white"
         }`}
       >
-        <div className="mx-auto flex h-24 w-full items-center gap-6 px-5 md:h-32 md:gap-10 md:px-8 lg:gap-14 lg:px-[70px]">
+        <div className="mx-auto flex h-20 w-full min-w-0 items-center gap-2 px-3 md:h-32 md:gap-10 md:px-8 lg:h-32 lg:gap-14 lg:px-[70px]">
           <Link
             href={localePath(lang, "/")}
             className="relative z-50 shrink-0"
@@ -159,7 +160,7 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
               alt={labels.brand.logoAlt}
               width={200}
               height={80}
-              className="h-16 w-auto object-contain md:h-20"
+              className="h-11 w-auto max-w-[7.5rem] object-contain md:h-20 md:max-w-none"
               priority
             />
           </Link>
@@ -184,7 +185,14 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
             })}
           </nav>
 
-          <div className="relative z-50 ms-auto flex shrink-0 items-center gap-3 lg:ms-0">
+          <div className="relative z-50 ms-auto flex min-w-0 items-center gap-1.5 md:gap-3 lg:ms-0 lg:shrink-0">
+            {/* Saqeefah-style: “سجل اهتمامك” sits on the visual left (ms-auto side in RTL). */}
+            <RegisterInterest
+              lang={lang}
+              tone="header"
+              compactLabel={lang === "ar" ? "سجل اهتمامك" : "Register"}
+              className="min-w-0 max-w-[11.5rem] truncate sm:max-w-none"
+            />
             <div
               className={`hidden items-center gap-3 lg:flex ${light ? "text-ink/70" : "text-white/80"}`}
             >
@@ -218,8 +226,8 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
             </div>
             {switcher(
               light
-                ? "inline-flex min-h-9 items-center border border-ink/20 px-4 type-label text-ink/80 transition hover:border-accent hover:text-accent"
-                : "inline-flex min-h-9 items-center border border-white/25 px-4 type-label text-white/85 transition hover:border-accent hover:text-accent",
+                ? "inline-flex min-h-9 shrink-0 items-center border border-ink/20 px-2.5 type-label text-ink/80 transition hover:border-accent hover:text-accent sm:px-4"
+                : "inline-flex min-h-9 shrink-0 items-center border border-white/25 px-2.5 type-label text-white/85 transition hover:border-accent hover:text-accent sm:px-4",
             )}
             <div className={`lg:hidden ${light ? "text-ink" : "text-white"}`}>
               <MenuToggle open={open} onToggle={() => setOpen((v) => !v)} labels={labels.header} />
@@ -234,7 +242,7 @@ export function SiteHeader({ lang, labels, variant = "overlay" }: Props) {
         and was making the menu look transparent over the hero.
       */}
       <div
-        className={`fixed inset-0 z-[200] lg:hidden ${
+        className={`fixed inset-0 z-[200] overflow-hidden lg:hidden ${
           open ? "pointer-events-auto visible" : "pointer-events-none invisible"
         }`}
         aria-hidden={!open}
