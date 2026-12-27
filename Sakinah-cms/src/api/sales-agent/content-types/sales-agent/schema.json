@@ -1,0 +1,21 @@
+{
+  "kind": "collectionType",
+  "collectionName": "sales_agents",
+  "info": {
+    "singularName": "sales-agent",
+    "pluralName": "sales-agents",
+    "displayName": "Sales Agent",
+    "description": "Sales staff who are assigned leads, inquiries and reservations"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": { "type": "string", "required": true },
+    "email": { "type": "email" },
+    "phone": { "type": "string" },
+    "active": { "type": "boolean", "default": true },
+    "notes": { "type": "text" }
+  }
+}

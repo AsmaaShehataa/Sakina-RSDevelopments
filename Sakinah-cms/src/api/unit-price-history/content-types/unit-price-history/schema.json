@@ -1,0 +1,27 @@
+{
+  "kind": "collectionType",
+  "collectionName": "unit_price_histories",
+  "info": {
+    "singularName": "unit-price-history",
+    "pluralName": "unit-price-histories",
+    "displayName": "Unit Price History",
+    "description": "Automatic record of every unit price change"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "unit": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::unit.unit"
+    },
+    "unitNumber": { "type": "string" },
+    "oldPrice": { "type": "decimal" },
+    "newPrice": { "type": "decimal", "required": true },
+    "currency": { "type": "string", "default": "EGP" },
+    "changedBy": { "type": "string" },
+    "changedAt": { "type": "datetime" }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "kind": "singleType",
+  "collectionName": "global_settings",
+  "info": {
+    "singularName": "global-setting",
+    "pluralName": "global-settings",
+    "displayName": "Global Settings",
+    "description": "Contact details, social links, and site-wide settings"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": true
+    }
+  },
+  "attributes": {
+    "phone": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "email": {
+      "type": "email",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "whatsappPhone": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "address": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "hoursHq": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "hoursSales": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "facebook": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "instagram": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "youtube": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "linkedin": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "footerText": {
+      "type": "text",
+      "pluginOptions": { "i18n": { "localized": true } }
+    }
+  }
+}

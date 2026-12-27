@@ -1,0 +1,71 @@
+{
+  "kind": "collectionType",
+  "collectionName": "units",
+  "info": {
+    "singularName": "unit",
+    "pluralName": "units",
+    "displayName": "Unit",
+    "description": "An apartment, duplex, or villa that can be reserved or sold"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "unitNumber": {
+      "type": "string",
+      "required": true
+    },
+    "unitType": {
+      "type": "enumeration",
+      "enum": ["apartment", "duplex", "penthouse", "villa"],
+      "default": "apartment"
+    },
+    "floor": {
+      "type": "integer"
+    },
+    "areaSqm": {
+      "type": "decimal"
+    },
+    "bedrooms": {
+      "type": "integer"
+    },
+    "bathrooms": {
+      "type": "integer"
+    },
+    "price": {
+      "type": "decimal"
+    },
+    "currency": {
+      "type": "string",
+      "default": "EGP"
+    },
+    "availability": {
+      "type": "enumeration",
+      "enum": ["available", "reserved", "sold"],
+      "required": true,
+      "default": "available"
+    },
+    "floorPlan": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"]
+    },
+    "gallery": {
+      "type": "media",
+      "multiple": true,
+      "allowedTypes": ["images"]
+    },
+    "building": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::building.building",
+      "inversedBy": "units"
+    },
+    "reservations": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::reservation.reservation",
+      "mappedBy": "unit"
+    }
+  }
+}

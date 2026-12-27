@@ -1,0 +1,185 @@
+{
+  "kind": "collectionType",
+  "collectionName": "projects",
+  "info": {
+    "singularName": "project",
+    "pluralName": "projects",
+    "displayName": "Project",
+    "description": "Marketing project shown on the Sakinah website"
+  },
+  "options": {
+    "draftAndPublish": true
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": true
+    }
+  },
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true,
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "heading": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "slug": {
+      "type": "uid",
+      "targetField": "name",
+      "required": true,
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "kicker": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "city": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "location": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "description": {
+      "type": "text",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "about": {
+      "type": "text",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "quote": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "saleStatus": {
+      "type": "enumeration",
+      "enum": ["available", "soon", "sold"],
+      "required": true,
+      "default": "soon",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "sortOrder": {
+      "type": "integer",
+      "default": 0,
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "latitude": {
+      "type": "float",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "longitude": {
+      "type": "float",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "mapsUrl": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "stats": {
+      "type": "component",
+      "repeatable": true,
+      "component": "project.stat",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "models": {
+      "type": "component",
+      "repeatable": true,
+      "component": "project.model-tab",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "cover": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"],
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "hero": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"],
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "aboutImage": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"],
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "gallery": {
+      "type": "media",
+      "multiple": true,
+      "allowedTypes": ["images"],
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "video": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["videos"],
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "brochure": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["files"],
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "coverPath": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "heroPath": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "aboutPath": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "galleryPaths": {
+      "type": "json",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "modelPaths": {
+      "type": "json",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "modelLabels": {
+      "type": "json",
+      "pluginOptions": { "i18n": { "localized": true } }
+    },
+    "features": {
+      "type": "json",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "brochurePath": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "videoPath": {
+      "type": "string",
+      "pluginOptions": { "i18n": { "localized": false } }
+    },
+    "buildings": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::building.building",
+      "mappedBy": "project"
+    },
+    "category": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::project-category.project-category",
+      "inversedBy": "projects"
+    },
+    "seo": {
+      "type": "component",
+      "repeatable": false,
+      "component": "shared.seo",
+      "pluginOptions": { "i18n": { "localized": true } }
+    }
+  }
+}

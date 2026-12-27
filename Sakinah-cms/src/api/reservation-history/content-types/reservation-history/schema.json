@@ -1,0 +1,36 @@
+{
+  "kind": "collectionType",
+  "collectionName": "reservation_histories",
+  "info": {
+    "singularName": "reservation-history",
+    "pluralName": "reservation-histories",
+    "displayName": "Reservation History",
+    "description": "Automatic record of every reservation status change"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "reservationRef": { "type": "string", "required": true },
+    "customerName": { "type": "string" },
+    "unit": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::unit.unit"
+    },
+    "fromStatus": {
+      "type": "enumeration",
+      "enum": ["none", "pending", "confirmed", "cancelled", "expired"],
+      "default": "none"
+    },
+    "toStatus": {
+      "type": "enumeration",
+      "enum": ["pending", "confirmed", "cancelled", "expired"],
+      "required": true
+    },
+    "note": { "type": "text" },
+    "changedBy": { "type": "string" },
+    "changedAt": { "type": "datetime" }
+  }
+}

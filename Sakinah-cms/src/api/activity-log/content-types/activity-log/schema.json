@@ -1,0 +1,23 @@
+{
+  "kind": "collectionType",
+  "collectionName": "activity_logs",
+  "info": {
+    "singularName": "activity-log",
+    "pluralName": "activity-logs",
+    "displayName": "Activity Log",
+    "description": "Important admin and system actions for auditing"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "action": { "type": "string", "required": true },
+    "entityType": { "type": "string" },
+    "entityId": { "type": "string" },
+    "summary": { "type": "text" },
+    "actor": { "type": "string" },
+    "meta": { "type": "json" },
+    "occurredAt": { "type": "datetime" }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "kind": "collectionType",
+  "collectionName": "leads",
+  "info": {
+    "singularName": "lead",
+    "pluralName": "leads",
+    "displayName": "Lead",
+    "description": "A customer inquiry captured from the website"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "fullName": {
+      "type": "string",
+      "required": true
+    },
+    "email": {
+      "type": "email"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "message": {
+      "type": "text"
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": ["contact", "interest", "careers", "newsletter", "project"],
+      "default": "contact"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["new", "contacted", "interested", "follow_up", "converted", "not_interested", "lost"],
+      "default": "new"
+    },
+    "projectSlug": {
+      "type": "string"
+    },
+    "unitNumber": {
+      "type": "string"
+    },
+    "assignedAgent": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::sales-agent.sales-agent"
+    }
+  }
+}

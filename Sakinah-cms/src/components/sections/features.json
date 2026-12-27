@@ -1,0 +1,17 @@
+{
+  "collectionName": "components_sections_features",
+  "info": {
+    "displayName": "Features & Amenities",
+    "description": "Grid of project or brand features"
+  },
+  "options": {},
+  "attributes": {
+    "heading": { "type": "string" },
+    "subtitle": { "type": "text" },
+    "items": {
+      "type": "component",
+      "repeatable": true,
+      "component": "sections.feature-item"
+    }
+  }
+}
