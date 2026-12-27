@@ -4,8 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Reveal } from "@/components/Reveal";
+import { BlurFade } from "@/components/ui/blur-fade";
+import { ProjectPhoto } from "@/components/ProjectPhoto";
 import { SliderBars } from "@/components/SliderBars";
 import { projects } from "@/data/site";
+import { useDesktopDragPages } from "@/hooks/useDesktopDragPages";
 import { useMostVisibleId } from "@/hooks/useMostVisibleId";
 import { useTouchUi } from "@/hooks/useTouchUi";
 import { localePath, type Locale } from "@/i18n/config";
@@ -41,13 +44,6 @@ export function Projects({ lang, items }: { lang: Locale; items?: CmsProject[] }
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(0);
   const [perPage, setPerPage] = useState(4);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startScroll: number;
-    moved: boolean;
-  } | null>(null);
-  const suppressClickRef = useRef(false);
 
   const total = homeProjects.length;
   const pageCount = Math.max(1, Math.ceil(total / perPage));
@@ -109,72 +105,31 @@ export function Projects({ lang, items }: { lang: Locale; items?: CmsProject[] }
     setPage(clamped);
   };
 
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "touch") return; // native touch scroll handles mobile
-    const el = scrollerRef.current;
-    if (!el) return;
-    dragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startScroll: el.scrollLeft,
-      moved: false,
-    };
-    el.setPointerCapture(e.pointerId);
-  };
-
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    const el = scrollerRef.current;
-    if (!drag || drag.pointerId !== e.pointerId || !el) return;
-    const dx = e.clientX - drag.startX;
-    if (Math.abs(dx) > 4) drag.moved = true;
-    el.scrollLeft = drag.startScroll - dx;
-  };
-
-  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    const el = scrollerRef.current;
-    if (!drag || drag.pointerId !== e.pointerId || !el) return;
-    if (drag.moved) {
-      suppressClickRef.current = true;
-      // Snap to nearest page
-      const pageWidth = el.clientWidth || 1;
-      const nearest = Math.round(Math.abs(el.scrollLeft) / pageWidth);
-      scrollToPage(nearest);
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 0);
-    }
-    dragRef.current = null;
-    try {
-      el.releasePointerCapture(e.pointerId);
-    } catch {
-      /* already released */
-    }
-  };
+  const dragProps = useDesktopDragPages(scrollerRef, pageCount, scrollToPage);
 
   return (
     <section id="projects" className="overflow-x-clip bg-ink-soft py-24 md:py-32">
       <div className="mx-auto max-w-7xl px-6 md:px-10">
-        <Reveal className="mx-auto max-w-2xl text-center" stagger staggerMs={90}>
-          <p className="type-eyebrow text-accent">
-            {dict.projectsSection.eyebrow}
-          </p>
-          <div className="section-rule mt-5" />
-          <h2 className="mt-8 type-h2 text-white">
-            {dict.projectsSection.heading}
-          </h2>
-        </Reveal>
+        <div className="mx-auto max-w-2xl text-center">
+          <Reveal stagger staggerMs={90}>
+            <p className="type-eyebrow text-accent">
+              {dict.projectsSection.eyebrow}
+            </p>
+            <div className="section-rule mt-5" />
+          </Reveal>
+          <BlurFade inView direction="up" duration={0.55} blur="8px" offset={8} delay={0.08}>
+            <h2 className="mt-8 type-h2 text-white">
+              {dict.projectsSection.heading}
+            </h2>
+          </BlurFade>
+        </div>
       </div>
 
       <Reveal className="relative mt-14 md:mt-16" delay={120}>
         <div
           ref={scrollerRef}
           className="flex cursor-grab snap-x snap-mandatory overflow-x-auto overscroll-x-contain active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
+          {...dragProps}
         >
           {homeProjects.map((project) => {
             const text = { title: project.title, location: project.location };
@@ -184,22 +139,21 @@ export function Projects({ lang, items }: { lang: Locale; items?: CmsProject[] }
                 key={project.id}
                 href={localePath(lang, `/projects/${project.id}`)}
                 data-project-id={project.id}
-                onClick={(e) => {
-                  if (suppressClickRef.current) e.preventDefault();
-                }}
                 draggable={false}
                 className={`group relative block h-[460px] w-full shrink-0 snap-start overflow-hidden bg-ink md:h-[500px] md:w-1/3 lg:w-1/4${
                   isActive ? " is-active" : ""
                 }`}
               >
-                <Image
-                  src={project.image}
-                  alt={text.title}
-                  fill
-                  draggable={false}
-                  className="object-cover transition duration-700 ease-out group-hover:scale-110 group-[.is-active]:scale-110 motion-reduce:transform-none motion-reduce:transition-none"
-                  sizes="(min-width:1024px) 25vw, (min-width:768px) 33vw, 100vw"
-                />
+                <ProjectPhoto id={project.id}>
+                  <Image
+                    src={project.image}
+                    alt={text.title}
+                    fill
+                    draggable={false}
+                    className="object-cover transition duration-700 ease-out group-hover:scale-110 group-[.is-active]:scale-110 motion-reduce:transform-none motion-reduce:transition-none"
+                    sizes="(min-width:1024px) 25vw, (min-width:768px) 33vw, 100vw"
+                  />
+                </ProjectPhoto>
                 {/* Overlay lightens on hover (Saqeefah), not darkens */}
                 <div className="absolute inset-0 bg-gradient-to-t from-ink/90 via-ink/40 to-ink/20 transition duration-500 group-hover:from-ink/55 group-hover:via-ink/15 group-hover:to-transparent group-[.is-active]:from-ink/55 group-[.is-active]:via-ink/15 group-[.is-active]:to-transparent motion-reduce:transition-none" />
                 <span

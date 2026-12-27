@@ -12,6 +12,7 @@ import { iconForStat } from "@/components/ProjectStatIcons";
 import { ProjectUnits } from "@/components/ProjectUnits";
 import { RegisterInterest } from "@/components/RegisterInterest";
 import { RelatedProjects } from "@/components/RelatedProjects";
+import { Reveal } from "@/components/Reveal";
 import { projectIds } from "@/data/projects";
 import { hasLocale, locales } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
@@ -67,9 +68,14 @@ export default async function ProjectPage({
   return (
     <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
       {/* Hero — full-bleed photo + title, matching the live page */}
-      <ImageHero image={project.hero} alt={title} className="min-h-[78vh] py-28 md:py-36">
+      <ImageHero
+        image={project.hero}
+        alt={title}
+        projectId={project.id}
+        className="min-h-[78vh] py-28 md:py-36"
+      >
         <div className="max-w-3xl">
-          <p className="type-lead text-white">
+          <p className="animate-rise type-lead text-white">
             <span aria-hidden="true">━ </span>
             {project.kicker}
             {project.city ? (
@@ -79,24 +85,26 @@ export default async function ProjectPage({
               </>
             ) : null}
           </p>
-          <h1 className="mt-4 type-h1 text-white">{project.heading}</h1>
+          <h1 className="animate-rise-delay mt-4 type-h1 text-white">{project.heading}</h1>
         </div>
       </ImageHero>
 
       {/* Stats — cream row with accent icons, as on the live page */}
       {project.stats.length > 0 ? (
         <section className="border-b border-ink/10 bg-paper px-6 py-14 md:py-16">
-          <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-10 md:grid-cols-4 md:gap-8">
-            {project.stats.map((stat) => (
-              <div key={`${stat.label}-${stat.value}`} className="text-center">
-                <div className="mx-auto flex h-12 items-center justify-center text-accent">
-                  {iconForStat(stat.label)}
+          <Reveal>
+            <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-10 md:grid-cols-4 md:gap-8">
+              {project.stats.map((stat) => (
+                <div key={`${stat.label}-${stat.value}`} className="text-center">
+                  <div className="mx-auto flex h-12 items-center justify-center text-accent">
+                    {iconForStat(stat.label)}
+                  </div>
+                  <dt className="mt-4 type-small text-ink/70">{stat.label}</dt>
+                  <dd className="mt-2 type-h3 text-ink">{stat.value}</dd>
                 </div>
-                <dt className="mt-4 type-small text-ink/55">{stat.label}</dt>
-                <dd className="mt-2 type-h3 text-ink">{stat.value}</dd>
-              </div>
-            ))}
-          </dl>
+              ))}
+            </dl>
+          </Reveal>
         </section>
       ) : null}
 
@@ -112,7 +120,7 @@ export default async function ProjectPage({
               sizes="(max-width: 1024px) 100vw, 50vw"
             />
           </div>
-          <div>
+          <Reveal>
             <p className="type-eyebrow text-accent">
               <span aria-hidden="true">━ </span>
               {ui.about}
@@ -130,7 +138,7 @@ export default async function ProjectPage({
             {!launched ? (
               <RegisterInterest lang={lang} projectName={title} className="mt-8" />
             ) : null}
-          </div>
+          </Reveal>
         </div>
       </section>
 
@@ -138,7 +146,7 @@ export default async function ProjectPage({
       {project.modelTabs && project.modelTabs.length > 0 ? (
         <section className="bg-paper pt-20 md:pt-28">
           <div className="mx-auto max-w-7xl px-6 text-start">
-            <p className="type-eyebrow font-normal text-[#999]">
+            <p className="type-eyebrow font-normal text-ink/70">
               <span aria-hidden="true">━ </span>
               {ui.models}
             </p>
@@ -185,7 +193,7 @@ export default async function ProjectPage({
         <section className="overflow-hidden bg-paper py-20 md:py-28">
           <div className="mx-auto max-w-7xl px-6">
             <div className="max-w-3xl text-start">
-              <p className="text-[1.125rem] font-normal leading-snug text-[#999] md:text-[1.25rem]">
+              <p className="text-[1.125rem] font-normal leading-snug text-ink/70 md:text-[1.25rem]">
                 <span aria-hidden="true">━ </span>
                 {ui.features}
               </p>

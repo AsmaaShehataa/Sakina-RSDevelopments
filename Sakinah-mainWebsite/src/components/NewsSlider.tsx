@@ -3,8 +3,10 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SliderBars } from "@/components/SliderBars";
+import { BlurFade } from "@/components/ui/blur-fade";
 import type { BlogPost } from "@/lib/blog";
 import { site } from "@/data/site";
+import { useDesktopDragPages } from "@/hooks/useDesktopDragPages";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 
@@ -83,6 +85,8 @@ export function NewsSlider({
     setPage(clamped);
   };
 
+  const dragProps = useDesktopDragPages(scrollerRef, pageCount, scrollToPage);
+
   if (!posts.length) return null;
 
   return (
@@ -91,7 +95,9 @@ export function NewsSlider({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="type-eyebrow text-accent">{dict.eyebrow}</p>
-            <h2 className="mt-3 type-h2 text-ink">{dict.heading}</h2>
+            <BlurFade inView direction="up" duration={0.55} blur="8px" offset={8}>
+              <h2 className="mt-3 type-h2 text-ink">{dict.heading}</h2>
+            </BlurFade>
           </div>
           <a
             href={site.blogUrl}
@@ -105,7 +111,8 @@ export function NewsSlider({
 
         <div
           ref={scrollerRef}
-          className="-mx-2 mt-10 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain md:mt-12 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="-mx-2 mt-10 flex cursor-grab snap-x snap-mandatory overflow-x-auto overscroll-x-contain active:cursor-grabbing md:mt-12 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          {...dragProps}
         >
         {posts.map((post) => (
           <article
@@ -117,6 +124,7 @@ export function NewsSlider({
               target="_blank"
               rel="noopener noreferrer"
               className="group flex h-full flex-col overflow-hidden bg-white"
+              draggable={false}
             >
               <div className="relative aspect-video overflow-hidden bg-[#f7f5f2]">
                 {post.image ? (
@@ -124,6 +132,7 @@ export function NewsSlider({
                     src={post.image}
                     alt=""
                     fill
+                    draggable={false}
                     className="object-contain"
                     sizes="(min-width:1024px) 20rem, (min-width:640px) 46vw, 92vw"
                   />
@@ -132,7 +141,7 @@ export function NewsSlider({
               <div className="flex flex-1 flex-col p-5 text-start md:p-6">
                 <time
                   dateTime={post.date}
-                  className="text-[0.8rem] font-normal text-[#999]"
+                  className="text-[0.8rem] font-normal text-ink/70"
                 >
                   {post.date}
                 </time>

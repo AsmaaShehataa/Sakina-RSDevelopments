@@ -15,7 +15,6 @@ export function ModelTabs({
   tone?: "dark" | "light";
 }) {
   const [active, setActive] = useState(0);
-  const current = tabs[active];
   const light = tone === "light";
 
   const tablist = (
@@ -62,14 +61,19 @@ export function ModelTabs({
         light ? "bg-paper" : "bg-ink"
       }`}
     >
-      <Image
-        key={current.image}
-        src={current.image}
-        alt={current.alt}
-        fill
-        className="object-contain"
-        sizes="(max-width: 1024px) 100vw, 1024px"
-      />
+      {tabs.map((tab, i) => (
+        <Image
+          key={tab.image}
+          src={tab.image}
+          alt={i === active ? tab.alt : ""}
+          fill
+          aria-hidden={i !== active}
+          className={`object-contain transition-opacity duration-300 ease-in-out motion-reduce:transition-none ${
+            i === active ? "opacity-100" : "opacity-0"
+          }`}
+          sizes="(max-width: 1024px) 100vw, 1024px"
+        />
+      ))}
     </div>
   );
 

@@ -3,13 +3,16 @@
 import {
   Children,
   cloneElement,
+  forwardRef,
   isValidElement,
   useEffect,
   useRef,
   useState,
   type CSSProperties,
+  type HTMLAttributes,
   type ReactElement,
   type ReactNode,
+  type Ref,
 } from "react";
 
 type RevealProps = {
@@ -30,7 +33,13 @@ type RevealProps = {
  * Salient-style scroll reveal: fade + rise from bottom when the block enters view.
  * Mirrors live site `data-animation="reveal-from-bottom"` + stagger.
  */
-export function Reveal({
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (!ref) return;
+  if (typeof ref === "function") ref(value);
+  else ref.current = value;
+}
+
+export const Reveal = forwardRef<HTMLElement, RevealProps & HTMLAttributes<HTMLElement>>(function Reveal({
   children,
   className = "",
   delay = 0,
@@ -38,8 +47,13 @@ export function Reveal({
   stagger = false,
   offset = "0px 0px -8% 0px",
   as: Tag = "div",
-}: RevealProps) {
+  ...rest
+}, forwardedRef) {
   const ref = useRef<HTMLElement | null>(null);
+  const setRefs = (node: HTMLElement | null) => {
+    ref.current = node;
+    assignRef(forwardedRef, node);
+  };
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -69,7 +83,8 @@ export function Reveal({
   if (stagger) {
     return (
       <Tag
-        ref={ref as never}
+        {...rest}
+        ref={setRefs as never}
         className={baseClass}
         style={{ "--reveal-delay": `${delay}ms` } as CSSProperties}
       >
@@ -90,11 +105,12 @@ export function Reveal({
 
   return (
     <Tag
-      ref={ref as never}
+      {...rest}
+      ref={setRefs as never}
       className={baseClass}
       style={{ "--reveal-delay": `${delay}ms` } as CSSProperties}
     >
       {children}
     </Tag>
   );
-}
+});

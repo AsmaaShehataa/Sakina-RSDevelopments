@@ -5,6 +5,11 @@ import { createPortal } from "react-dom";
 import { whatsappUrl } from "@/data/site";
 import { localePath, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
+import { FormErrorSummary, type FormError } from "@/components/FormErrorSummary";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { usePresence } from "@/hooks/usePresence";
+import { useIsClient } from "@/hooks/useIsClient";
+import { isEmail, isPhone } from "@/lib/form-validate";
 
 type InterestModalProps = {
   lang: Locale;
@@ -15,7 +20,7 @@ type InterestModalProps = {
 };
 
 const field =
-  "min-h-12 w-full border-0 bg-[#f2f2f2] px-4 type-small text-ink outline-none transition placeholder:text-ink/40 focus:ring-1 focus:ring-ink/20";
+  "min-h-12 w-full border-0 bg-[#f2f2f2] px-4 type-small text-ink outline-none transition placeholder:text-ink/60 focus:ring-1 focus:ring-ink/20";
 
 /**
  * Saqeefah-style register-interest dialog — portaled to document.body.
@@ -28,44 +33,70 @@ export function InterestModal({
 }: InterestModalProps) {
   const dict = getDictionary(lang);
   const m = dict.interestModal;
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsClient();
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [errors, setErrors] = useState<FormError[]>([]);
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const { present, shown } = usePresence(open, 240);
+
+  useFocusTrap(open && mounted && present, dialogRef, onClose);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
+    if (!present) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    requestAnimationFrame(() => closeRef.current?.focus());
     return () => {
       document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
+  }, [present]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !shown) return;
+    closeRef.current?.focus();
+  }, [open, shown]);
+
+  const [trackedOpen, setTrackedOpen] = useState(open);
+  if (open !== trackedOpen) {
+    setTrackedOpen(open);
+    if (open) {
       setSent(false);
       setSending(false);
-      formRef.current?.reset();
+      setErrors([]);
     }
-  }, [open]);
+  }
+
+  function validate(data: FormData): FormError[] {
+    const next: FormError[] = [];
+    const fullName = String(data.get("fullName") || "").trim();
+    const phone = String(data.get("phone") || "").trim();
+    const email = String(data.get("email") || "").trim();
+    if (!fullName) next.push({ id: "interest-fullName", message: m.errors.fullName });
+    if (!isPhone(phone)) next.push({ id: "interest-phone", message: m.errors.phone });
+    if (!isEmail(email)) next.push({ id: "interest-email", message: m.errors.email });
+    if (!String(data.get("purpose") || "").trim()) {
+      next.push({ id: "interest-purpose", message: m.errors.purpose });
+    }
+    if (!String(data.get("productType") || "").trim()) {
+      next.push({ id: "interest-productType", message: m.errors.productType });
+    }
+    if (!String(data.get("paymentMethod") || "").trim()) {
+      next.push({ id: "interest-paymentMethod", message: m.errors.paymentMethod });
+    }
+    return next;
+  }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSending(true);
     const data = new FormData(event.currentTarget);
+    const nextErrors = validate(data);
+    setErrors(nextErrors);
+    if (nextErrors.length) return;
+
+    setSending(true);
     const w = m.whatsapp;
     const phoneRaw = String(data.get("phone") || "").trim();
     const phone = phoneRaw ? `${m.phoneCode} ${phoneRaw}` : "";
@@ -103,24 +134,28 @@ export function InterestModal({
     setSent(true);
   }
 
-  if (!open || !mounted) return null;
+  if (!present || !mounted) return null;
 
   const privacyHref = localePath(lang, "/privacy-policy");
   const termsHref = localePath(lang, "/terms-and-conditions");
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[300] flex items-center justify-center p-4 sm:p-6"
+      className={`fixed inset-0 z-[300] flex items-center justify-center p-4 transition-opacity duration-[240ms] ease-out motion-reduce:transition-none sm:p-6 ${
+        shown ? "opacity-100" : "opacity-0"
+      }`}
       role="presentation"
     >
       <button
         type="button"
         className="absolute inset-0 bg-ink/70"
         aria-label={m.closeAria}
+        tabIndex={-1}
         onClick={onClose}
       />
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -138,14 +173,14 @@ export function InterestModal({
                 m.title
               )}
             </h2>
-            <p className="mt-2 type-small leading-6 text-ink/55">{m.subtitle}</p>
+            <p className="mt-2 type-small leading-6 text-ink/70">{m.subtitle}</p>
           </div>
           <button
             ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label={m.closeAria}
-            className="flex h-9 w-9 shrink-0 items-center justify-center text-ink/45 transition hover:text-ink"
+            className="flex h-9 w-9 shrink-0 items-center justify-center text-ink/70 transition hover:text-ink"
           >
             <svg
               viewBox="0 0 24 24"
@@ -174,10 +209,28 @@ export function InterestModal({
               </button>
             </div>
           ) : (
-            <form ref={formRef} className="space-y-3" onSubmit={onSubmit}>
+            <form ref={formRef} className="space-y-3" onSubmit={onSubmit} noValidate>
+              <FormErrorSummary id="interest-errors" title={m.errorTitle} errors={errors} />
               <label className="block">
                 <span className="sr-only">{m.fullName}</span>
-                <input name="fullName" required placeholder={m.fullName} className={field} />
+                <input
+                  id="interest-fullName"
+                  name="fullName"
+                  autoComplete="name"
+                  placeholder={m.fullName}
+                  aria-invalid={errors.some((error) => error.id === "interest-fullName")}
+                  aria-describedby={
+                    errors.some((error) => error.id === "interest-fullName")
+                      ? "interest-fullName-error"
+                      : undefined
+                  }
+                  className={field}
+                />
+                {errors.some((error) => error.id === "interest-fullName") ? (
+                  <p id="interest-fullName-error" className="mt-1 type-caption text-[#8b4513]">
+                    {m.errors.fullName}
+                  </p>
+                ) : null}
               </label>
 
               <label className="flex min-h-12 overflow-hidden bg-[#f2f2f2]">
@@ -193,29 +246,49 @@ export function InterestModal({
                   <span className="text-ink/70">{m.phoneCode}</span>
                 </span>
                 <input
+                  id="interest-phone"
                   name="phone"
-                  required
                   inputMode="tel"
+                  autoComplete="tel"
                   placeholder={m.phone}
-                  className="min-h-12 w-full border-0 bg-transparent px-3 type-small text-ink outline-none placeholder:text-ink/40"
+                  aria-invalid={errors.some((error) => error.id === "interest-phone")}
+                  className="min-h-12 w-full border-0 bg-transparent px-3 type-small text-ink outline-none placeholder:text-ink/60"
                   dir="ltr"
                 />
               </label>
+              {errors.some((error) => error.id === "interest-phone") ? (
+                <p id="interest-phone-error" className="type-caption text-[#8b4513]">
+                  {m.errors.phone}
+                </p>
+              ) : null}
 
               <label className="block">
                 <span className="sr-only">{m.email}</span>
                 <input
+                  id="interest-email"
                   type="email"
                   name="email"
-                  required
+                  autoComplete="email"
                   placeholder={m.email}
+                  aria-invalid={errors.some((error) => error.id === "interest-email")}
                   className={field}
                 />
+                {errors.some((error) => error.id === "interest-email") ? (
+                  <p id="interest-email-error" className="mt-1 type-caption text-[#8b4513]">
+                    {m.errors.email}
+                  </p>
+                ) : null}
               </label>
 
               <label className="block">
                 <span className="sr-only">{m.purpose}</span>
-                <select name="purpose" defaultValue="" required className={`${field} appearance-none bg-[#f2f2f2]`}>
+                <select
+                  id="interest-purpose"
+                  name="purpose"
+                  defaultValue=""
+                  aria-invalid={errors.some((error) => error.id === "interest-purpose")}
+                  className={`${field} appearance-none bg-[#f2f2f2]`}
+                >
                   <option value="" disabled>
                     {m.purpose}
                   </option>
@@ -225,14 +298,20 @@ export function InterestModal({
                     </option>
                   ))}
                 </select>
+                {errors.some((error) => error.id === "interest-purpose") ? (
+                  <p id="interest-purpose-error" className="mt-1 type-caption text-[#8b4513]">
+                    {m.errors.purpose}
+                  </p>
+                ) : null}
               </label>
 
               <label className="block">
                 <span className="sr-only">{m.productType}</span>
                 <select
+                  id="interest-productType"
                   name="productType"
                   defaultValue=""
-                  required
+                  aria-invalid={errors.some((error) => error.id === "interest-productType")}
                   className={`${field} appearance-none bg-[#f2f2f2]`}
                 >
                   <option value="" disabled>
@@ -244,14 +323,20 @@ export function InterestModal({
                     </option>
                   ))}
                 </select>
+                {errors.some((error) => error.id === "interest-productType") ? (
+                  <p id="interest-productType-error" className="mt-1 type-caption text-[#8b4513]">
+                    {m.errors.productType}
+                  </p>
+                ) : null}
               </label>
 
               <label className="block">
                 <span className="sr-only">{m.paymentMethod}</span>
                 <select
+                  id="interest-paymentMethod"
                   name="paymentMethod"
                   defaultValue=""
-                  required
+                  aria-invalid={errors.some((error) => error.id === "interest-paymentMethod")}
                   className={`${field} appearance-none bg-[#f2f2f2]`}
                 >
                   <option value="" disabled>
@@ -263,6 +348,11 @@ export function InterestModal({
                     </option>
                   ))}
                 </select>
+                {errors.some((error) => error.id === "interest-paymentMethod") ? (
+                  <p id="interest-paymentMethod-error" className="mt-1 type-caption text-[#8b4513]">
+                    {m.errors.paymentMethod}
+                  </p>
+                ) : null}
               </label>
 
               <label className="block">
@@ -278,7 +368,7 @@ export function InterestModal({
                 {m.submit}
               </button>
 
-              <p className="pt-1 text-center type-caption leading-6 text-ink/55">
+              <p className="pt-1 text-center type-caption leading-6 text-ink/70">
                 {m.consentBefore}{" "}
                 <a href={privacyHref} className="underline underline-offset-2 hover:text-ink">
                   {m.privacy}

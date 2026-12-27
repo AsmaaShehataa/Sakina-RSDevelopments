@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Reveal } from "@/components/Reveal";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 type ValueItem = {
   title: string;
@@ -65,40 +66,26 @@ export function AboutValues({
   const sectionRef = useRef<HTMLElement | null>(null);
   const pauseUntilRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [motionOn, setMotionOn] = useState(false);
+  const motionOn = !useMediaQuery("(prefers-reduced-motion: reduce)", false);
   const [inView, setInView] = useState(false);
 
   useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setMotionOn(!reduce.matches);
-    update();
-    reduce.addEventListener("change", update);
-    return () => reduce.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
-    if (!motionOn) {
-      setInView(false);
-      setActiveIndex(null);
-      return;
-    }
-
     const node = sectionRef.current;
     if (!node) return;
 
     const observer = new IntersectionObserver(
-      ([entry]) => setInView(entry.isIntersecting),
+      ([entry]) => {
+        setInView(entry.isIntersecting);
+        if (!entry.isIntersecting) setActiveIndex(null);
+      },
       { threshold: 0.22 },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [motionOn]);
+  }, []);
 
   useEffect(() => {
-    if (!motionOn || !inView) {
-      if (!inView) setActiveIndex(null);
-      return;
-    }
+    if (!motionOn || !inView) return;
 
     const start = window.setTimeout(() => {
       setActiveIndex((current) => current ?? 0);

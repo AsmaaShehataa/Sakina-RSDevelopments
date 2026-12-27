@@ -33,7 +33,7 @@ export default async function ContactPage({ params }: PageProps<"/[lang]/contact
 
       {/* Saqeefah-style unified number callout */}
       <section className="bg-paper px-6 py-12 text-center md:py-14">
-        <p className="type-eyebrow text-ink/45">{dict.contact.labels.phone}</p>
+        <p className="type-eyebrow text-ink/70">{dict.contact.labels.phone}</p>
         <a
           href={settings.phoneHref}
           className="mt-3 inline-block type-h2 text-ink transition hover:text-accent"

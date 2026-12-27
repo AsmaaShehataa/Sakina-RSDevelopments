@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { Reveal } from "@/components/Reveal";
+import { BlurFade } from "@/components/ui/blur-fade";
+import { MagicCard } from "@/components/ui/magic-card";
 import { useTouchUi } from "@/hooks/useTouchUi";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 const icons = [
   // جودة عالية — diamond
@@ -82,50 +85,34 @@ const CYCLE_MS = 2600;
 const TAP_PAUSE_MS = 5200;
 
 export function WhySakinah({ lang }: { lang: Locale }) {
-  const { why } = getDictionary(lang);
+  const dict = getDictionary(lang);
+  const { why } = dict;
   const touchUi = useTouchUi();
   const sectionRef = useRef<HTMLElement | null>(null);
   const pauseUntilRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [mobileMotion, setMobileMotion] = useState(false);
+  const isMobileViewport = useMediaQuery("(max-width: 1023px)", false);
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)", false);
+  const mobileMotion = isMobileViewport && !prefersReducedMotion;
   const [inView, setInView] = useState(false);
 
   useEffect(() => {
-    const mobile = window.matchMedia("(max-width: 1023px)");
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setMobileMotion(mobile.matches && !reduce.matches);
-    update();
-    mobile.addEventListener("change", update);
-    reduce.addEventListener("change", update);
-    return () => {
-      mobile.removeEventListener("change", update);
-      reduce.removeEventListener("change", update);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!mobileMotion) {
-      setInView(false);
-      setActiveIndex(null);
-      return;
-    }
-
     const node = sectionRef.current;
     if (!node) return;
 
     const observer = new IntersectionObserver(
-      ([entry]) => setInView(entry.isIntersecting),
+      ([entry]) => {
+        setInView(entry.isIntersecting);
+        if (!entry.isIntersecting) setActiveIndex(null);
+      },
       { threshold: 0.28 },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [mobileMotion]);
+  }, []);
 
   useEffect(() => {
-    if (!mobileMotion || !inView) {
-      if (!inView) setActiveIndex(null);
-      return;
-    }
+    if (!mobileMotion || !inView) return;
 
     const start = window.setTimeout(() => {
       setActiveIndex((current) => current ?? 0);
@@ -148,11 +135,15 @@ export function WhySakinah({ lang }: { lang: Locale }) {
     <section ref={sectionRef} className="bg-ink px-6 py-24 md:py-32">
       <div className="mx-auto max-w-7xl">
         {/* Live-style start-aligned intro; keep our dark ink background */}
-        <Reveal className="max-w-3xl text-start" stagger staggerMs={90}>
-          <p className="type-eyebrow text-accent">{why.eyebrow}</p>
-          <div className="mt-5 h-0.5 w-10 bg-accent" />
-          <h2 className="mt-8 type-statement text-white">{why.heading}</h2>
-        </Reveal>
+        <div className="max-w-3xl text-start">
+          <Reveal stagger staggerMs={90}>
+            <p className="type-eyebrow text-accent">{why.eyebrow}</p>
+            <div className="mt-5 h-0.5 w-10 bg-accent" />
+          </Reveal>
+          <BlurFade inView direction="up" duration={0.55} blur="8px" offset={8} delay={0.08}>
+            <h2 className="mt-8 type-statement text-white">{why.heading}</h2>
+          </BlurFade>
+        </div>
 
         {/* Icon row — live layout + hover / stagger motion */}
         <Reveal
@@ -175,61 +166,75 @@ export function WhySakinah({ lang }: { lang: Locale }) {
                 key={point.title}
                 className="group relative"
               >
-                <button
-                  type="button"
-                  className={`why-point flex w-full cursor-pointer flex-col items-center border-0 bg-transparent p-0 pb-2 text-center font-[inherit] text-inherit${
-                    isActive ? " is-active" : ""
-                  }${isIdle ? " is-idle" : ""}`}
-                  aria-pressed={isActive}
-                  onClick={() => {
-                    if (!mobileMotion && !touchUi) return;
-                    pauseUntilRef.current = Date.now() + TAP_PAUSE_MS;
-                    setActiveIndex(index);
-                  }}
+                <MagicCard
+                  clip={false}
+                  fill="var(--ink)"
+                  restBorder="transparent"
+                  gradientFrom="#c4a574"
+                  gradientTo="#f0e2c8"
+                  gradientColor="rgba(196, 165, 116, 0.28)"
+                  gradientOpacity={0.7}
+                  gradientSize={170}
+                  className="h-full rounded-2xl px-2 py-3"
                 >
-                  <span
-                    className={`why-point-icon flex h-14 w-14 items-center justify-center text-white transition duration-500 ease-out ${
-                      isActive
-                        ? "-translate-y-2 scale-110 text-accent"
-                        : "lg:group-hover:-translate-y-2 lg:group-hover:scale-110 lg:group-hover:text-accent"
-                    }`}
+                  <button
+                    type="button"
+                    className={`why-point flex w-full cursor-pointer flex-col items-center border-0 bg-transparent p-0 pb-2 text-center font-[inherit] text-inherit${
+                      isActive ? " is-active" : ""
+                    }${isIdle ? " is-idle" : ""}`}
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      if (!mobileMotion && !touchUi) return;
+                      pauseUntilRef.current = Date.now() + TAP_PAUSE_MS;
+                      setActiveIndex(index);
+                    }}
                   >
-                    <Icon className="h-10 w-10" />
-                  </span>
-                  <h3
-                    className={`mt-5 type-h4 font-normal transition duration-500 ${
-                      isActive
-                        ? "text-accent"
-                        : "text-white lg:group-hover:text-accent"
-                    }`}
-                  >
-                    {point.title}
-                  </h3>
-                  <p
-                    className={`why-point-body mt-2 type-small leading-6 text-stone transition duration-500 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-full lg:mt-1 ${
-                      isActive
-                        ? "opacity-100"
-                        : "opacity-0 lg:group-hover:opacity-100"
-                    }`}
-                  >
-                    {point.body}
-                  </p>
-                </button>
+                    <span
+                      className={`why-point-icon flex h-14 w-14 items-center justify-center text-white transition duration-500 ease-out ${
+                        isActive
+                          ? "-translate-y-2 scale-110 text-accent"
+                          : "lg:group-hover:-translate-y-2 lg:group-hover:scale-110 lg:group-hover:text-accent lg:group-focus-within:-translate-y-2 lg:group-focus-within:scale-110 lg:group-focus-within:text-accent"
+                      }`}
+                    >
+                      <Icon className="h-10 w-10" />
+                    </span>
+                    <h3
+                      className={`mt-5 type-h4 font-normal transition duration-500 ${
+                        isActive
+                          ? "text-accent"
+                          : "text-white lg:group-hover:text-accent lg:group-focus-within:text-accent"
+                      }`}
+                    >
+                      {point.title}
+                    </h3>
+                    <p
+                      className={`why-point-body mt-2 type-small leading-6 text-stone transition duration-500 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-[calc(100%+2.75rem)] lg:mt-0 ${
+                        isActive
+                          ? "opacity-100"
+                          : "opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
+                      }`}
+                    >
+                      {point.body}
+                    </p>
+                  </button>
+                </MagicCard>
               </li>
             );
           })}
         </Reveal>
 
         {mobileMotion ? (
-          <div className="mt-8 flex items-center justify-center gap-2 lg:hidden" aria-hidden>
-            {why.points.map((point, index) => (
-              <span
-                key={point.title}
-                className={`h-1.5 rounded-full transition-all duration-500 ${
-                  activeIndex === index ? "w-6 bg-accent" : "w-1.5 bg-white/25"
-                }`}
-              />
-            ))}
+          <div className="mt-8 flex flex-col items-center gap-4 lg:hidden">
+            <div className="flex items-center justify-center gap-2" aria-hidden>
+              {why.points.map((point, index) => (
+                <span
+                  key={point.title}
+                  className={`h-1.5 rounded-full transition-all duration-500 ${
+                    activeIndex === index ? "w-6 bg-accent" : "w-1.5 bg-white/25"
+                  }`}
+                />
+              ))}
+            </div>
           </div>
         ) : null}
       </div>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Inter, Plus_Jakarta_Sans, Tajawal } from "next/font/google";
 import { FloatingContact } from "@/components/FloatingContact";
+import { SkipLink } from "@/components/SkipLink";
 import { dirOf, hasLocale, locales } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import "../globals.css";
@@ -52,6 +53,7 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
 export default async function RootLayout({ children, params }: LayoutProps<"/[lang]">) {
   const { lang } = await params;
   if (!hasLocale(lang)) notFound();
+  const dict = getDictionary(lang);
 
   return (
     <html
@@ -62,6 +64,7 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
     >
       {/* Browser extensions (e.g. Grammarly) inject attributes into <body> before hydration. */}
       <body suppressHydrationWarning className="min-h-full font-body text-mist">
+        <SkipLink label={dict.header.skipToContent} />
         {children}
         <FloatingContact lang={lang} />
       </body>

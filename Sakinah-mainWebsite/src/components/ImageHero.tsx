@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { ProjectHeroPhoto } from "@/components/ProjectPhoto";
 
 /** Full-bleed hero with a background photo and dark overlay (used by /projects and project pages). */
 export function ImageHero({
@@ -13,6 +14,8 @@ export function ImageHero({
   contentAlign = "center",
   /** Entrance scale/fade on the background image. */
   animateBackground = false,
+  /** When set, this photo is the shared project image from the listing card. */
+  projectId,
 }: {
   image: string;
   alt?: string;
@@ -22,6 +25,7 @@ export function ImageHero({
   scrollLabel?: string;
   contentAlign?: "center" | "end";
   animateBackground?: boolean;
+  projectId?: string;
 }) {
   const alignClass =
     contentAlign === "end"
@@ -33,14 +37,18 @@ export function ImageHero({
       className={`relative isolate flex overflow-hidden bg-ink ${className}`}
     >
       <div className={`absolute inset-0 -z-20 ${animateBackground ? "animate-veil" : ""}`}>
-        <Image
-          src={image}
-          alt={alt}
-          fill
-          priority
-          sizes="100vw"
-          className={`object-cover object-center ${animateBackground ? "scale-105" : ""}`}
-        />
+        {projectId ? (
+          <ProjectHeroPhoto id={projectId} src={image} alt={alt} />
+        ) : (
+          <Image
+            src={image}
+            alt={alt}
+            fill
+            priority
+            sizes="100vw"
+            className={`object-cover object-center ${animateBackground ? "scale-105" : ""}`}
+          />
+        )}
       </div>
       {/* Soft dark veil — close to the live Salient overlay, not a heavy black wash. */}
       <div className="absolute inset-0 -z-10 bg-gradient-to-b from-ink/55 via-ink/40 to-ink/75" />

@@ -39,7 +39,7 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
         labels={{ nav: dict.nav, header: dict.header, brand: dict.brand }}
       />
       <PageTransition>
-      <main>
+      <main id="main-content" tabIndex={-1}>
         <link
           rel="preload"
           href="/images/hero/slide-video-poster.jpg"

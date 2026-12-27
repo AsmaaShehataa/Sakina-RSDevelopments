@@ -30,6 +30,8 @@ export function PageShell({
       />
       <PageTransition>
         <main
+          id="main-content"
+          tabIndex={-1}
           className={`${overlay && headerVariant !== "light" ? "" : "pt-24 md:pt-32"} ${mainClassName}`.trim()}
         >
           {children}

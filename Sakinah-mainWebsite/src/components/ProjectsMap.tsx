@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LayerGroup, Map as LeafletMap } from "leaflet";
 import { Reveal } from "@/components/Reveal";
+import { BlurFade } from "@/components/ui/blur-fade";
 import { projects, type ProjectTone } from "@/data/site";
 import { localePath, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
@@ -215,13 +216,20 @@ export function ProjectsMap({ lang, items }: { lang: Locale; items?: CmsProject[
   return (
     <section id="projects-map" className="bg-paper py-24 md:py-32">
       <div className="mx-auto max-w-7xl px-6 md:px-10">
-        <Reveal className="mx-auto max-w-2xl text-center" stagger staggerMs={90}>
+        <BlurFade
+          inView
+          direction="up"
+          duration={0.55}
+          blur="8px"
+          offset={8}
+          className="mx-auto max-w-2xl text-center"
+        >
           <h2 className="type-h2 text-ink">{dict.projectsMap.heading}</h2>
-        </Reveal>
+        </BlurFade>
 
         <Reveal className="mt-10" delay={80}>
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 md:gap-x-8">
-            <span className="type-small text-ink/45">{dict.projectsMap.filter}</span>
+            <span className="type-small text-ink/70">{dict.projectsMap.filter}</span>
             {STATUS_FILTERS.map((tone) => {
               const checked = activeTones.has(tone);
               return (

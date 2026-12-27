@@ -42,7 +42,7 @@ async function CmsPageContent({ params, searchParams }: Props) {
   if (!page) notFound();
 
   return (
-    <main>
+    <main id="main-content" tabIndex={-1}>
       {allowDraft && (
         <div className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">
           Draft Preview Mode
@@ -55,7 +55,7 @@ async function CmsPageContent({ params, searchParams }: Props) {
 
 export default function CmsDynamicPage(props: Props) {
   return (
-    <Suspense fallback={<main className="min-h-[60vh]" />}>
+    <Suspense fallback={<main id="main-content" tabIndex={-1} className="min-h-[60vh]" />}>
       <CmsPageContent {...props} />
     </Suspense>
   );

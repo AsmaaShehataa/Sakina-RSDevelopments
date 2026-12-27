@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { AboutMotion } from "@/components/AboutMotion";
 import { AboutValues } from "@/components/AboutValues";
 import { PageHero } from "@/components/PageHero";
+import { Reveal } from "@/components/Reveal";
+import { BlurFade } from "@/components/ui/blur-fade";
 import { PageShell } from "@/components/PageShell";
 import { site } from "@/data/site";
 import { hasLocale } from "@/i18n/config";
@@ -24,7 +26,8 @@ export async function generateMetadata({
 export default async function AboutPage({ params }: PageProps<"/[lang]/about">) {
   const { lang } = await params;
   if (!hasLocale(lang)) notFound();
-  const { about, pages } = getDictionary(lang);
+  const dict = getDictionary(lang);
+  const { about, pages } = dict;
   const page = pages.about;
 
   return (
@@ -40,12 +43,14 @@ export default async function AboutPage({ params }: PageProps<"/[lang]/about">) 
 
         <section className="relative px-6 py-20 md:py-28">
         <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-          <div>
+          <Reveal>
             <p className="type-eyebrow text-accent">{page.story}</p>
             <div className="mt-5 h-0.5 w-10 bg-accent" />
-            <p className="mt-8 type-lead-lg text-mist">{about.detail}</p>
-          </div>
-          <div className="overflow-hidden border border-white/10 bg-ink-soft">
+            <BlurFade inView direction="up" duration={0.55} blur="8px" offset={8} delay={0.08}>
+              <p className="mt-8 type-lead-lg text-mist">{about.detail}</p>
+            </BlurFade>
+          </Reveal>
+          <Reveal delay={80} className="overflow-hidden border border-white/10 bg-ink-soft">
             <video
               className="aspect-video w-full object-cover"
               controls
@@ -55,7 +60,7 @@ export default async function AboutPage({ params }: PageProps<"/[lang]/about">) 
             >
               <source src={site.aboutVideo} type="video/mp4" />
             </video>
-          </div>
+          </Reveal>
         </div>
         </section>
 
@@ -67,14 +72,16 @@ export default async function AboutPage({ params }: PageProps<"/[lang]/about">) 
 
         <section id="ourpromise" className="relative px-6 py-20 md:py-28">
           <div className="mx-auto grid max-w-7xl gap-14 lg:grid-cols-2">
-            <div>
+            <Reveal>
               <p className="type-eyebrow text-accent">{page.visionEyebrow}</p>
               <div className="mt-5 h-0.5 w-10 bg-accent" />
-              <h2 className="mt-8 type-statement text-white">
-                {about.vision}
-              </h2>
-            </div>
-            <div>
+              <BlurFade inView direction="up" duration={0.55} blur="8px" offset={8} delay={0.08}>
+                <h2 className="mt-8 type-statement text-white">
+                  {about.vision}
+                </h2>
+              </BlurFade>
+            </Reveal>
+            <Reveal delay={80}>
               <p className="type-eyebrow text-accent">
                 {page.philosophyEyebrow}
               </p>
@@ -89,7 +96,7 @@ export default async function AboutPage({ params }: PageProps<"/[lang]/about">) 
                   </li>
                 ))}
               </ol>
-            </div>
+            </Reveal>
           </div>
         </section>
       </div>
