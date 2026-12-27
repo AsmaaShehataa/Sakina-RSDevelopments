@@ -16,10 +16,7 @@ export function useMostVisibleId(
   const [activeId, setActiveId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!enabled) {
-      setActiveId(null);
-      return;
-    }
+    if (!enabled) return;
 
     const root = rootRef.current;
     if (!root) return;
@@ -58,5 +55,5 @@ export function useMostVisibleId(
     return () => observer.disconnect();
   }, [enabled, rootRef, selector, watchKey, useRoot]);
 
-  return activeId;
+  return enabled ? activeId : null;
 }

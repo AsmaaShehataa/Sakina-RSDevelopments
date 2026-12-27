@@ -1,0 +1,12 @@
+{
+  "collectionName": "components_sections_text_images",
+  "info": {
+    "displayName": "Text and Image",
+    "description": "Copy beside an image"
+  },
+  "attributes": {
+    "heading": { "type": "string" },
+    "body": { "type": "text" },
+    "imagePath": { "type": "string" }
+  }
+}

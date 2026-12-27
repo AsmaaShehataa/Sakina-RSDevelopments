@@ -3,8 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ProjectPhoto } from "@/components/ProjectPhoto";
+import { Reveal } from "@/components/Reveal";
 import { SliderBars } from "@/components/SliderBars";
 import { relatedProjects, type ProjectId } from "@/data/projects";
+import { useDesktopDragPages } from "@/hooks/useDesktopDragPages";
 import { useMostVisibleId } from "@/hooks/useMostVisibleId";
 import { useTouchUi } from "@/hooks/useTouchUi";
 import { localePath, type Locale } from "@/i18n/config";
@@ -100,17 +103,22 @@ export function RelatedProjects({
     setPage(clamped);
   };
 
+  const dragProps = useDesktopDragPages(scrollerRef, pageCount, scrollToPage);
+
   if (items.length === 0) return null;
 
   return (
     <section className="overflow-x-clip bg-[#f3f3f3] py-16 md:py-24">
       <div className="mx-auto max-w-7xl px-6 md:px-10">
-        <h2 className="text-center type-h2 text-ink">{dict.projectUi.related}</h2>
+        <Reveal>
+          <h2 className="text-center type-h2 text-ink">{dict.projectUi.related}</h2>
+        </Reveal>
       </div>
 
       <div
         ref={scrollerRef}
-        className="mt-10 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mt-12"
+        className="mt-10 flex cursor-grab snap-x snap-mandatory overflow-x-auto overscroll-x-contain active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mt-12"
+        {...dragProps}
       >
         {items.map((project) => {
           const text = { title: project.title, location: project.location };
@@ -120,17 +128,21 @@ export function RelatedProjects({
               key={project.id}
               href={localePath(lang, `/projects/${project.id}`)}
               data-project-id={project.id}
+              draggable={false}
               className={`group relative block h-[460px] w-full shrink-0 snap-start overflow-hidden bg-ink md:h-[500px] md:w-1/3 lg:w-1/4${
                 isActive ? " is-active" : ""
               }`}
             >
-              <Image
-                src={project.image}
-                alt={text.title}
-                fill
-                className="object-cover transition duration-700 ease-out group-hover:scale-110 group-[.is-active]:scale-110 motion-reduce:transform-none motion-reduce:transition-none"
-                sizes="(min-width:1024px) 25vw, (min-width:768px) 33vw, 100vw"
-              />
+              <ProjectPhoto id={project.id}>
+                <Image
+                  src={project.image}
+                  alt={text.title}
+                  fill
+                  draggable={false}
+                  className="object-cover transition duration-700 ease-out group-hover:scale-110 group-[.is-active]:scale-110 motion-reduce:transform-none motion-reduce:transition-none"
+                  sizes="(min-width:1024px) 25vw, (min-width:768px) 33vw, 100vw"
+                />
+              </ProjectPhoto>
               <div className="absolute inset-0 bg-gradient-to-t from-ink/90 via-ink/35 to-ink/10 transition duration-500 group-hover:from-ink/55 group-hover:via-ink/15 group-hover:to-transparent group-[.is-active]:from-ink/55 group-[.is-active]:via-ink/15 group-[.is-active]:to-transparent motion-reduce:transition-none" />
               <span
                 className={`absolute end-4 top-4 z-10 inline-flex rounded-sm border px-3 py-1 type-caption tracking-wide text-white ${

@@ -1,0 +1,14 @@
+{
+  "collectionName": "components_sections_projects_sliders",
+  "info": {
+    "displayName": "Projects Slider",
+    "description": "Horizontal showcase of projects"
+  },
+  "options": {},
+  "attributes": {
+    "heading": { "type": "string" },
+    "subtitle": { "type": "text" },
+    "limit": { "type": "integer", "default": 6 },
+    "onlyAvailable": { "type": "boolean", "default": false }
+  }
+}

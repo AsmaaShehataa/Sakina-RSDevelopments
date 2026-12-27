@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { usePresence } from "@/hooks/usePresence";
 
 /**
  * Project image gallery — tall Flickity-style track + dash pagination,
@@ -17,7 +18,10 @@ export function ProjectGallery({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const [lightbox, setLightbox] = useState<number | null>(null);
+  const [shownIndex, setShownIndex] = useState(0);
   const titleId = useId();
+  const { present, shown } = usePresence(lightbox !== null, 240);
+  if (lightbox !== null && lightbox !== shownIndex) setShownIndex(lightbox);
 
   const measure = useCallback(() => {
     const el = scrollerRef.current;
@@ -57,10 +61,16 @@ export function ProjectGallery({
   }, [measure]);
 
   useEffect(() => {
-    if (lightbox === null) return;
-
+    if (!present) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [present]);
+
+  useEffect(() => {
+    if (lightbox === null) return;
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setLightbox(null);
@@ -75,7 +85,6 @@ export function ProjectGallery({
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
   }, [lightbox, images.length]);
@@ -101,8 +110,6 @@ export function ProjectGallery({
     );
   const goNext = () =>
     setLightbox((i) => (i === null ? i : (i + 1) % images.length));
-
-  const lightboxSrc = lightbox !== null ? images[lightbox] : null;
 
   return (
     <section className="overflow-x-clip bg-paper py-12 md:py-16" aria-label={alt}>
@@ -159,9 +166,11 @@ export function ProjectGallery({
         ))}
       </div>
 
-      {lightbox !== null && lightboxSrc ? (
+      {present ? (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4 md:p-8"
+          className={`fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4 transition-opacity duration-[240ms] ease-out motion-reduce:transition-none md:p-8 ${
+            shown ? "opacity-100" : "opacity-0"
+          }`}
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
@@ -200,15 +209,27 @@ export function ProjectGallery({
             className="relative h-[min(80vh,900px)] w-full max-w-6xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <Image
-              key={lightboxSrc}
-              src={lightboxSrc}
-              alt={`${alt} — ${lightbox + 1}`}
-              fill
-              className="object-contain"
-              sizes="100vw"
-              priority
-            />
+            {images.map((src, i) => {
+              const near =
+                i === shownIndex ||
+                i === (shownIndex + 1) % images.length ||
+                i === (shownIndex - 1 + images.length) % images.length;
+              if (!near) return null;
+              return (
+                <Image
+                  key={`${src}-${i}`}
+                  src={src}
+                  alt={i === shownIndex ? `${alt} — ${i + 1}` : ""}
+                  fill
+                  aria-hidden={i !== shownIndex}
+                  className={`object-contain transition-opacity duration-300 ease-in-out motion-reduce:transition-none ${
+                    i === shownIndex ? "opacity-100" : "opacity-0"
+                  }`}
+                  sizes="100vw"
+                  priority={i === shownIndex}
+                />
+              );
+            })}
           </div>
 
           <button
@@ -226,7 +247,7 @@ export function ProjectGallery({
           </button>
 
           <p className="absolute bottom-5 left-1/2 -translate-x-1/2 type-ui text-white/80">
-            {lightbox + 1} / {images.length}
+            {shownIndex + 1} / {images.length}
           </p>
         </div>
       ) : null}

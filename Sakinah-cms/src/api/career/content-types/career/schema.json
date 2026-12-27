@@ -1,0 +1,50 @@
+{
+  "kind": "collectionType",
+  "collectionName": "careers",
+  "info": {
+    "singularName": "career",
+    "pluralName": "careers",
+    "displayName": "Careers",
+    "description": "Job applications and CVs submitted from the Join Us page"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "fullName": {
+      "type": "string",
+      "required": true
+    },
+    "email": {
+      "type": "email",
+      "required": true
+    },
+    "phone": {
+      "type": "string",
+      "required": true
+    },
+    "jobTitle": {
+      "type": "string"
+    },
+    "jobCode": {
+      "type": "string"
+    },
+    "experience": {
+      "type": "string"
+    },
+    "additionalInfo": {
+      "type": "text"
+    },
+    "cv": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": ["files"]
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["new", "reviewing", "shortlisted", "interviewed", "hired", "rejected"],
+      "default": "new"
+    }
+  }
+}

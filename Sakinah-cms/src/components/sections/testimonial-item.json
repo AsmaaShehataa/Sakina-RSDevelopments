@@ -1,0 +1,14 @@
+{
+  "collectionName": "components_sections_testimonial_items",
+  "info": {
+    "displayName": "Testimonial Item",
+    "description": "Customer quote and attribution"
+  },
+  "options": {},
+  "attributes": {
+    "author": { "type": "string", "required": true },
+    "role": { "type": "string" },
+    "quote": { "type": "text", "required": true },
+    "rating": { "type": "integer", "min": 1, "max": 5, "default": 5 }
+  }
+}

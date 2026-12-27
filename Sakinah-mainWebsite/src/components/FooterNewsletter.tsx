@@ -59,7 +59,7 @@ export function FooterNewsletter({ labels }: { labels: Dictionary["footer"] }) {
           autoComplete="email"
           aria-invalid={Boolean(error)}
           aria-describedby={error ? "footer-newsletter-error" : undefined}
-          className="min-w-0 flex-1 bg-transparent px-4 type-small text-white outline-none placeholder:text-white/40"
+          className="min-w-0 flex-1 bg-transparent px-4 type-small text-white outline-none placeholder:text-white/55"
           dir="ltr"
         />
         <button

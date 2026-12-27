@@ -5,7 +5,7 @@ import type { CmsBuilding, CmsUnit } from "@/lib/strapi";
 const AVAILABILITY_STYLES: Record<CmsUnit["availability"], string> = {
   available: "bg-[#8CC63F]/15 text-[#3d6b14] border-[#8CC63F]/40",
   reserved: "bg-[#F7941D]/15 text-[#9a5400] border-[#F7941D]/40",
-  sold: "bg-ink/10 text-ink/55 border-ink/20",
+  sold: "bg-ink/10 text-ink/70 border-ink/20",
 };
 
 const LABELS = {
@@ -93,7 +93,7 @@ export function ProjectUnits({
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="type-h4 text-ink">{unit.unitNumber}</p>
-                          <p className="mt-1 type-small text-ink/55">{t.types[unit.unitType]}</p>
+                          <p className="mt-1 type-small text-ink/70">{t.types[unit.unitType]}</p>
                         </div>
                         <span
                           className={`inline-flex border px-2.5 py-1 type-label ${AVAILABILITY_STYLES[unit.availability]}`}
@@ -105,7 +105,7 @@ export function ProjectUnits({
                       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-ink/10 pt-4 type-small">
                         {unit.areaSqm != null ? (
                           <div>
-                            <dt className="text-ink/50">{t.area}</dt>
+                            <dt className="text-ink/70">{t.area}</dt>
                             <dd className="mt-0.5 font-medium text-ink">
                               {unit.areaSqm} {lang === "ar" ? "م²" : "m²"}
                             </dd>
@@ -113,19 +113,19 @@ export function ProjectUnits({
                         ) : null}
                         {unit.floor != null ? (
                           <div>
-                            <dt className="text-ink/50">{t.floor}</dt>
+                            <dt className="text-ink/70">{t.floor}</dt>
                             <dd className="mt-0.5 font-medium text-ink">{unit.floor}</dd>
                           </div>
                         ) : null}
                         {unit.bedrooms != null ? (
                           <div>
-                            <dt className="text-ink/50">{t.bedrooms}</dt>
+                            <dt className="text-ink/70">{t.bedrooms}</dt>
                             <dd className="mt-0.5 font-medium text-ink">{unit.bedrooms}</dd>
                           </div>
                         ) : null}
                         {unit.bathrooms != null ? (
                           <div>
-                            <dt className="text-ink/50">{t.bathrooms}</dt>
+                            <dt className="text-ink/70">{t.bathrooms}</dt>
                             <dd className="mt-0.5 font-medium text-ink">{unit.bathrooms}</dd>
                           </div>
                         ) : null}

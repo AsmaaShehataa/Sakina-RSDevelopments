@@ -1,0 +1,13 @@
+{
+  "collectionName": "components_sections_contact_sections",
+  "info": {
+    "displayName": "Contact Section",
+    "description": "Embedded contact block and inquiry form"
+  },
+  "options": {},
+  "attributes": {
+    "heading": { "type": "string" },
+    "subtitle": { "type": "text" },
+    "showForm": { "type": "boolean", "default": true }
+  }
+}

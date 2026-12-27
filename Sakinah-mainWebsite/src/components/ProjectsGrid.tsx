@@ -4,6 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { projects, type ProjectTone } from "@/data/site";
+import { ProjectPhoto } from "@/components/ProjectPhoto";
+import { Reveal } from "@/components/Reveal";
 import { useMostVisibleId } from "@/hooks/useMostVisibleId";
 import { useTouchUi } from "@/hooks/useTouchUi";
 import { localePath, type Locale } from "@/i18n/config";
@@ -31,7 +33,7 @@ export function ProjectsGrid({
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [hoverId, setHoverId] = useState<string | null>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLElement | null>(null);
   const touchUi = useTouchUi();
   const light = tone === "light";
 
@@ -74,7 +76,7 @@ export function ProjectsGrid({
                   ? "border-ink text-ink"
                   : "border-white text-white"
                 : light
-                  ? "border-transparent text-ink/45 hover:text-ink/80"
+                  ? "border-transparent text-ink/70 hover:text-ink/80"
                   : "border-transparent text-white/45 hover:text-white/80"
             }`}
           >
@@ -84,8 +86,10 @@ export function ProjectsGrid({
       </div>
 
       {/* Spotlight: active/hovered card lightens; siblings stay shady dark. */}
-      <div
+      <Reveal
         ref={gridRef}
+        stagger
+        staggerMs={70}
         className={`projects-spotlight mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4${
           activeId ? " is-spotlighting" : ""
         }`}
@@ -109,13 +113,15 @@ export function ProjectsGrid({
                 if (!touchUi) setHoverId(project.id);
               }}
             >
-              <Image
-                src={project.image}
-                alt={text.title}
-                fill
-                className="project-card-media object-cover transition duration-700 ease-out"
-                sizes="(max-width: 640px) 100vw, (max-width: 1280px) 33vw, 25vw"
-              />
+              <ProjectPhoto id={project.id}>
+                <Image
+                  src={project.image}
+                  alt={text.title}
+                  fill
+                  className="project-card-media object-cover transition duration-700 ease-out"
+                  sizes="(max-width: 640px) 100vw, (max-width: 1280px) 33vw, 25vw"
+                />
+              </ProjectPhoto>
               {/* Live Salient: bg-overlay opacity 0.7 → 0 on hover (siblings stay the same) */}
               <div className="project-card-shade absolute inset-0 bg-[rgb(33,34,36)]/70 transition duration-[450ms] ease-[cubic-bezier(0.15,0.75,0.5,1)]" />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent opacity-70" />
@@ -131,10 +137,10 @@ export function ProjectsGrid({
             </Link>
           );
         })}
-      </div>
+      </Reveal>
 
       {visible.length === 0 ? (
-        <p className={`mt-16 text-center ${light ? "text-ink/50" : "text-stone"}`}>
+        <p className={`mt-16 text-center ${light ? "text-ink/70" : "text-stone"}`}>
           {labels.empty}
         </p>
       ) : null}

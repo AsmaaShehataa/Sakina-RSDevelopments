@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { Reveal } from "@/components/Reveal";
+import { BlurFade } from "@/components/ui/blur-fade";
 import { partners } from "@/data/site";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
@@ -28,30 +29,30 @@ export function Partners({
       }`}
     >
       <div className="mx-auto max-w-7xl">
-        <Reveal
-          className={light ? "max-w-3xl text-start" : "mx-auto max-w-2xl text-center"}
-          stagger
-          staggerMs={90}
-        >
-          <p
-            className={`type-eyebrow font-normal ${
-              light ? "text-[#999]" : "text-accent"
-            }`}
-          >
-            <span aria-hidden="true">━ </span>
-            {label}
-          </p>
-          {!light ? <div className="section-rule mt-5" /> : null}
-          <p
-            className={
-              light
-                ? "mt-4 type-lead font-normal leading-8 text-ink md:text-[1.275rem]"
-                : "mt-8 type-h3 text-white"
-            }
-          >
-            “{title}”
-          </p>
-        </Reveal>
+        <div className={light ? "max-w-3xl text-start" : "mx-auto max-w-2xl text-center"}>
+          <Reveal stagger staggerMs={90}>
+            <p
+              className={`type-eyebrow font-normal ${
+                light ? "text-ink/70" : "text-accent"
+              }`}
+            >
+              <span aria-hidden="true">━ </span>
+              {label}
+            </p>
+            {!light ? <div className="section-rule mt-5" /> : null}
+          </Reveal>
+          <BlurFade inView direction="up" duration={0.55} blur="8px" offset={8} delay={0.08}>
+            <p
+              className={
+                light
+                  ? "mt-4 type-lead font-normal leading-8 text-ink md:text-[1.275rem]"
+                  : "mt-8 type-h3 text-white"
+              }
+            >
+              “{title}”
+            </p>
+          </BlurFade>
+        </div>
 
         {/* Phones show brand color. Desktop stays greyscale until hover. */}
         <Reveal

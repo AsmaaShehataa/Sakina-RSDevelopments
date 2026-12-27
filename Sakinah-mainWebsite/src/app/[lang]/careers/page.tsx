@@ -3,6 +3,8 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { CareersForm } from "@/components/CareersForm";
 import { CareersPillars } from "@/components/CareersPillars";
+import { Reveal } from "@/components/Reveal";
+import { BlurFade } from "@/components/ui/blur-fade";
 import { Contact } from "@/components/Contact";
 import { ImageHero } from "@/components/ImageHero";
 import { PageShell } from "@/components/PageShell";
@@ -33,21 +35,21 @@ export default async function CareersPage({ params }: PageProps<"/[lang]/careers
     <PageShell lang={lang} headerVariant="overlay-light" mainClassName="bg-paper text-ink">
       <ImageHero image="/images/careers/hero.jpg" className="min-h-[55vh] py-28 md:py-36">
         <div className="mx-auto max-w-3xl text-center">
-          <h1 className="type-h1 text-white">{page.heading}</h1>
-          <div className="section-rule mt-6" />
-          <p className="mt-6 type-lead text-white/85">{page.tagline}</p>
+          <h1 className="animate-rise type-h1 text-white">{page.heading}</h1>
+          <div className="animate-rise-delay section-rule mt-6" />
+          <p className="animate-rise-delay-2 mt-6 type-lead text-white/85">{page.tagline}</p>
         </div>
       </ImageHero>
 
       <section className="bg-paper px-6 py-20 md:py-28">
         <div className="mx-auto max-w-7xl">
-          <div className="mx-auto max-w-3xl text-center md:text-start">
+          <Reveal className="mx-auto max-w-3xl text-center md:text-start">
             <p className="type-eyebrow text-accent">
               <span aria-hidden="true">━━ </span>
               {page.workEyebrow}
             </p>
             <p className="mt-8 type-body-lg text-ink/75">{careers.body}</p>
-          </div>
+          </Reveal>
 
           <CareersPillars pillars={careers.pillars} />
         </div>
@@ -63,7 +65,9 @@ export default async function CareersPage({ params }: PageProps<"/[lang]/careers
         />
         <div className="absolute inset-0 -z-10 bg-ink/75" />
         <div className="mx-auto max-w-3xl text-center">
-          <h2 className="type-h2 text-white">{page.applyHeading}</h2>
+          <BlurFade inView direction="up" duration={0.55} blur="8px" offset={8}>
+            <h2 className="type-h2 text-white">{page.applyHeading}</h2>
+          </BlurFade>
           <p className="mt-5 type-body text-white/75">{page.applyBody}</p>
           <CareersForm lang={lang} labels={page} />
         </div>

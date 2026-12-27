@@ -1,0 +1,37 @@
+{
+  "kind": "collectionType",
+  "collectionName": "inquiries",
+  "info": {
+    "singularName": "inquiry",
+    "pluralName": "inquiries",
+    "displayName": "Inquiry",
+    "description": "A customer question about a project or unit"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "question": { "type": "text", "required": true },
+    "projectSlug": { "type": "string" },
+    "unitNumber": { "type": "string" },
+    "status": {
+      "type": "enumeration",
+      "enum": ["open", "in_progress", "answered", "closed"],
+      "default": "open",
+      "required": true
+    },
+    "answer": { "type": "text" },
+    "answeredAt": { "type": "datetime" },
+    "lead": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lead.lead"
+    },
+    "assignedAgent": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::sales-agent.sales-agent"
+    }
+  }
+}

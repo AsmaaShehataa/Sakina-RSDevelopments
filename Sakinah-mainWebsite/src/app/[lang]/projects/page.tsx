@@ -4,7 +4,6 @@ import { Contact } from "@/components/Contact";
 import { ImageHero } from "@/components/ImageHero";
 import { PageShell } from "@/components/PageShell";
 import { ProjectsGrid } from "@/components/ProjectsGrid";
-import { Reveal } from "@/components/Reveal";
 import { hasLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { pageMetadata } from "@/i18n/metadata";
@@ -53,7 +52,7 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
       </ImageHero>
 
       <section id="project-list" className="scroll-mt-24 bg-paper px-6 py-16 md:py-24">
-        <Reveal className="mx-auto max-w-7xl" delay={80}>
+        <div className="mx-auto max-w-7xl">
           <ProjectsGrid
             lang={lang}
             tone="light"
@@ -64,7 +63,7 @@ export default async function ProjectsPage({ params }: PageProps<"/[lang]/projec
               empty: dict.projectsSection.empty,
             }}
           />
-        </Reveal>
+        </div>
       </section>
 
       <Contact lang={lang} labels={dict.contact} />

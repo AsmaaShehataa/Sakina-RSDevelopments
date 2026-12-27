@@ -1,0 +1,53 @@
+{
+  "kind": "collectionType",
+  "collectionName": "reservations",
+  "info": {
+    "singularName": "reservation",
+    "pluralName": "reservations",
+    "displayName": "Reservation",
+    "description": "A reservation request or confirmed hold on a unit"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "customerName": {
+      "type": "string",
+      "required": true
+    },
+    "customerPhone": {
+      "type": "string"
+    },
+    "customerEmail": {
+      "type": "email"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["pending", "confirmed", "cancelled", "expired"],
+      "default": "pending",
+      "required": true
+    },
+    "expiresAt": {
+      "type": "datetime"
+    },
+    "assignedAgent": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::sales-agent.sales-agent"
+    },
+    "notes": {
+      "type": "text"
+    },
+    "unit": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::unit.unit",
+      "inversedBy": "reservations"
+    },
+    "lead": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::lead.lead"
+    }
+  }
+}

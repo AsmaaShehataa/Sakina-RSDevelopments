@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { site } from "@/data/site";
 import { localePath, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
@@ -14,7 +14,10 @@ const VIDEO_END_PAD_S = 12;
 /** Hold the opening still until playback has moved past the first frames. */
 const POSTER_HOLD_S = 0.35;
 
+const PHONE_MEDIA_QUERY = "(max-width: 1024px), (pointer: coarse), (hover: none)";
+
 function isPhoneHero() {
+  if (typeof navigator === "undefined" || typeof window === "undefined") return true;
   const ua = navigator.userAgent;
   const iOS =
     /iPhone|iPad|iPod/i.test(ua) ||
@@ -22,9 +25,17 @@ function isPhoneHero() {
   return (
     iOS ||
     /Android|WhatsApp|Instagram|FBAN|FBAV|Line\//i.test(ua) ||
-    window.matchMedia("(max-width: 1024px), (pointer: coarse), (hover: none)").matches
+    window.matchMedia(PHONE_MEDIA_QUERY).matches
   );
 }
+
+function subscribePhoneHero(onChange: () => void) {
+  const media = window.matchMedia(PHONE_MEDIA_QUERY);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+const getServerPhoneHero = () => true;
 
 export function Hero({ lang }: { lang: Locale }) {
   const dict = getDictionary(lang);
@@ -35,25 +46,25 @@ export function Hero({ lang }: { lang: Locale }) {
    * The first HTML is the still as well, so a phone cannot start a video while
    * the page is opening.
    */
-  const [phoneStill, setPhoneStill] = useState(true);
-  const [videoSrc, setVideoSrc] = useState<string | null>(null);
+  const phoneStill = useSyncExternalStore(
+    subscribePhoneHero,
+    isPhoneHero,
+    getServerPhoneHero,
+  );
+  const videoSrc = phoneStill ? null : site.heroVideo;
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [active, setActive] = useState(0);
-  const [paused, setPaused] = useState(false);
+  /** Slides kept in the DOM during a crossfade. Inactive slides otherwise stay unmounted. */
+  const [held, setHeld] = useState<number[]>([0]);
+  const [trackedActive, setTrackedActive] = useState(0);
+  /** False on the first fade frame so the incoming slide can start transparent. */
+  const [fadeOn, setFadeOn] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [pageHidden, setPageHidden] = useState(false);
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const paused = pageHidden || hoverPaused;
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
   const posterHeld = useRef(true);
-
-  useEffect(() => {
-    if (isPhoneHero()) {
-      setPhoneStill(true);
-      setVideoSrc(null);
-      return;
-    }
-    setPhoneStill(false);
-    setVideoSrc(site.heroVideo);
-    posterHeld.current = true;
-    setVideoPlaying(false);
-  }, []);
 
   useEffect(() => {
     if (phoneStill || paused || slides.length < 2) return;
@@ -71,10 +82,41 @@ export function Hero({ lang }: { lang: Locale }) {
   }, [active, paused, phoneStill, slides]);
 
   useEffect(() => {
-    const onVisibility = () => setPaused(document.hidden);
+    const onVisibility = () => setPageHidden(document.hidden);
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
+
+  if (!phoneStill && active !== trackedActive) {
+    setTrackedActive(active);
+    setHeld(reduceMotion ? [active] : [trackedActive, active]);
+    setFadeOn(false);
+  }
+
+  if (reduceMotion && held.length > 1) {
+    setHeld([active]);
+  }
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduceMotion(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (phoneStill || held.length < 2 || reduceMotion) return;
+    const start = window.setTimeout(() => setFadeOn(true), 30);
+    const timer = window.setTimeout(() => {
+      setHeld([active]);
+      setFadeOn(false);
+    }, FADE_MS + 30);
+    return () => {
+      window.clearTimeout(start);
+      window.clearTimeout(timer);
+    };
+  }, [active, held.length, phoneStill, reduceMotion]);
 
   useEffect(() => {
     if (phoneStill) return;
@@ -89,7 +131,6 @@ export function Hero({ lang }: { lang: Locale }) {
         }
       } else {
         video.pause();
-        if (i !== active) video.currentTime = 0;
       }
     });
   }, [active, paused, phoneStill, slides, videoSrc]);
@@ -122,15 +163,28 @@ export function Hero({ lang }: { lang: Locale }) {
         ) : (
           slides.map((slide, i) => {
             const isActive = i === active;
-            // Inactive slides stay out of the DOM so the page doesn't decode every frame at once.
-            if (!isActive) return null;
+            // Keep the outgoing slide mounted for the fade, then drop it so the page doesn't decode every frame.
+            if (!held.includes(i)) return null;
+            const fading = held.length > 1 && !reduceMotion;
+            const opacity = fading
+              ? fadeOn
+                ? isActive
+                  ? 1
+                  : 0
+                : isActive
+                  ? 0
+                  : 1
+              : isActive
+                ? 1
+                : 0;
             return (
               <div
                 key={slide.src}
-                className="absolute inset-0 transition-opacity ease-in-out"
+                className={`absolute inset-0 ${
+                  fading ? "transition-opacity duration-[900ms] ease-in-out motion-reduce:transition-none" : ""
+                }`}
                 style={{
-                  opacity: isActive ? 1 : 0,
-                  transitionDuration: `${FADE_MS}ms`,
+                  opacity,
                   zIndex: isActive ? 1 : 0,
                   backgroundImage:
                     slide.type === "video" ? `url(${site.heroVideoPoster})` : undefined,
@@ -161,6 +215,10 @@ export function Hero({ lang }: { lang: Locale }) {
                         playsInline
                         autoPlay
                         preload="metadata"
+                        onLoadStart={() => {
+                          posterHeld.current = true;
+                          setVideoPlaying(false);
+                        }}
                         onPlaying={(e) => revealVideo(e.currentTarget)}
                         onTimeUpdate={(e) => {
                           const v = e.currentTarget;
@@ -244,18 +302,17 @@ export function Hero({ lang }: { lang: Locale }) {
 
       {phoneStill ? null : (
         <div
-          className="absolute bottom-20 left-1/2 z-10 flex -translate-x-1/2 gap-2"
-          role="tablist"
-          aria-label="Hero slides"
-          onMouseEnter={() => setPaused(true)}
-          onMouseLeave={() => setPaused(false)}
-          onFocusCapture={() => setPaused(true)}
+          className="absolute bottom-20 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2"
+          onMouseEnter={() => setHoverPaused(true)}
+          onMouseLeave={() => setHoverPaused(false)}
+          onFocusCapture={() => setHoverPaused(true)}
           onBlurCapture={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-              setPaused(false);
+              setHoverPaused(false);
             }
           }}
         >
+          <div className="flex gap-2" role="tablist" aria-label="Hero slides">
           {slides.map((slide, i) => (
             <button
               key={slide.src}
@@ -269,6 +326,7 @@ export function Hero({ lang }: { lang: Locale }) {
               onClick={() => setActive(i)}
             />
           ))}
+          </div>
         </div>
       )}
 

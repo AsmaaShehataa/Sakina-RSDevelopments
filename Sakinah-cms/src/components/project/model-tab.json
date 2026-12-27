@@ -1,0 +1,21 @@
+{
+  "collectionName": "components_project_model_tabs",
+  "info": {
+    "displayName": "Unit Model Tab",
+    "description": "Floor-plan tab shown in the Models & Areas section"
+  },
+  "attributes": {
+    "label": {
+      "type": "string",
+      "required": true
+    },
+    "image": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"]
+    },
+    "imagePath": {
+      "type": "string"
+    }
+  }
+}

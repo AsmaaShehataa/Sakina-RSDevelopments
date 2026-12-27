@@ -1,0 +1,12 @@
+{
+  "collectionName": "components_sections_ctas",
+  "info": {
+    "displayName": "Call to Action",
+    "description": "Short call to action"
+  },
+  "attributes": {
+    "heading": { "type": "string" },
+    "buttonLabel": { "type": "string" },
+    "buttonHref": { "type": "string" }
+  }
+}

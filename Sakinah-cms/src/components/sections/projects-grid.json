@@ -1,0 +1,10 @@
+{
+  "collectionName": "components_sections_projects_grids",
+  "info": {
+    "displayName": "Projects Grid",
+    "description": "Project listing section"
+  },
+  "attributes": {
+    "heading": { "type": "string" }
+  }
+}
