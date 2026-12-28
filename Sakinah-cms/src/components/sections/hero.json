@@ -5,8 +5,26 @@
     "description": "Homepage or page hero"
   },
   "attributes": {
-    "title": { "type": "string", "required": true },
-    "subtitle": { "type": "text" },
-    "imagePath": { "type": "string" }
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "subtitle": {
+      "type": "text"
+    },
+    "backgroundImage": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"]
+    },
+    "imagePath": {
+      "type": "string"
+    },
+    "ctaLabel": {
+      "type": "string"
+    },
+    "ctaHref": {
+      "type": "string"
+    }
   }
 }

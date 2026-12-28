@@ -1,3 +1,4 @@
+
 {
   "collectionName": "components_sections_text_images",
   "info": {
@@ -5,8 +6,24 @@
     "description": "Copy beside an image"
   },
   "attributes": {
-    "heading": { "type": "string" },
-    "body": { "type": "text" },
-    "imagePath": { "type": "string" }
+    "heading": {
+      "type": "string"
+    },
+    "body": {
+      "type": "text"
+    },
+    "image": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"]
+    },
+    "imagePath": {
+      "type": "string"
+    },
+    "imagePosition": {
+      "type": "enumeration",
+      "enum": ["left", "right"],
+      "default": "right"
+    }
   }
 }

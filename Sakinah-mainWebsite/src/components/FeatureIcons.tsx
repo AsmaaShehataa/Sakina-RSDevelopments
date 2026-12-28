@@ -50,6 +50,35 @@ const paths: Record<FeatureKey, string> = {
   pool: "M26.144 19.043h-4c-0.368 0-0.667-0.3-0.667-0.667v-14.667c0-0.368 0.299-0.667 0.667-0.667h4c0.368 0 0.667 0.299 0.667 0.667v14.667c0 0.368-0.297 0.667-0.667 0.667zM22.144 17.709h-20.667c-0.368 0-0.667-0.3-0.667-0.667 0-0.368 0.299-0.667 0.667-0.667h20v-10.667h-20c-0.368 0-0.667-0.3-0.667-0.667 0-0.368 0.299-0.667 0.667-0.667h20.667c0.368 0 0.667 0.299 0.667 0.667v12c0 0.368-0.297 0.667-0.667 0.667z",
 };
 
-export function FeatureIcon({ feature, className }: { feature: FeatureKey; className?: string }) {
+export function FeatureIcon({
+  feature,
+  className,
+}: {
+  feature: FeatureKey;
+  className?: string;
+}) {
   return <Icon d={paths[feature]} className={className} />;
+}
+
+const featureKeys = [
+  "electricity",
+  "outdoor",
+  "security",
+  "doors",
+  "windows",
+  "elevator",
+  "plumbing",
+  "storage",
+  "intercom",
+  "lobby",
+  "facades",
+  "structure",
+  "gym",
+  "garage",
+  "mosque",
+  "pool",
+] as const satisfies readonly FeatureKey[];
+
+export function isFeatureKey(value: string): value is FeatureKey {
+  return featureKeys.includes(value as FeatureKey);
 }

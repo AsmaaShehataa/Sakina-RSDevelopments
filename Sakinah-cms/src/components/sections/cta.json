@@ -1,3 +1,4 @@
+
 {
   "collectionName": "components_sections_ctas",
   "info": {
@@ -5,8 +6,17 @@
     "description": "Short call to action"
   },
   "attributes": {
-    "heading": { "type": "string" },
-    "buttonLabel": { "type": "string" },
-    "buttonHref": { "type": "string" }
+    "heading": {
+      "type": "string"
+    },
+    "body": {
+      "type": "text"
+    },
+    "buttonLabel": {
+      "type": "string"
+    },
+    "buttonHref": {
+      "type": "string"
+    }
   }
 }

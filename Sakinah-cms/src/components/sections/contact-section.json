@@ -6,8 +6,15 @@
   },
   "options": {},
   "attributes": {
-    "heading": { "type": "string" },
-    "subtitle": { "type": "text" },
-    "showForm": { "type": "boolean", "default": true }
+    "heading": {
+      "type": "string"
+    },
+    "subtitle": {
+      "type": "text"
+    },
+    "showForm": {
+      "type": "boolean",
+      "default": true
+    }
   }
 }

@@ -1,3 +1,4 @@
+
 {
   "collectionName": "components_sections_projects_grids",
   "info": {
@@ -5,6 +6,20 @@
     "description": "Project listing section"
   },
   "attributes": {
-    "heading": { "type": "string" }
+    "heading": {
+      "type": "string"
+    },
+    "subtitle": {
+      "type": "text"
+    },
+    "limit": {
+      "type": "integer",
+      "default": 6,
+      "min": 1
+    },
+    "onlyAvailable": {
+      "type": "boolean",
+      "default": false
+    }
   }
 }
